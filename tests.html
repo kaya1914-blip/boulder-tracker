@@ -337,6 +337,13 @@
     check('기록이 거의 없으면 "판정할 기록이 아직 적어요"', verdict('2026-11-23').cards.some(c => /판정할 기록이 아직 적어요/.test(c.t)));
   }
 
+  // 볼륨 등급 한 단계 위 (웨이브락 갈색 V5: 보라 플래시하는 사람)
+  scene({}, { level: 5, gradeSys: 'wave', gradeColor: 5 });
+  const gBase = grades();
+  state.settings.volUp = true;
+  const gUp = grades();
+  check('볼륨 한 단계 위: 남색~보라 → 보라~갈색 · 지구력 하늘~남색 → 남색~보라 · 한계는 그대로', gBase.vol === '남색~보라' && gUp.vol === '보라~갈색' && gUp.easy === '남색~보라' && gUp.proj === gBase.proj, `${gBase.vol} → ${gUp.vol} · ${gBase.easy} → ${gUp.easy} · 한계 ${gUp.proj}`);
+
   // 버그 수정·새 기능 확인
   check('손상된 백업 거부 (days가 null·배열, 전체가 배열)', normalize({ days: null }) === null && normalize({ days: [] }) === null && normalize([]) === null);
   const dz = parseIngredients('밥 1/0공기');

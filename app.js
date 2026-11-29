@@ -165,16 +165,18 @@ function colorIdx(L = lvl()) {
   if (isNum(i) && cs[i] && cs[i].lo === L) return i;
   return cs.indexOf(colorAt(L));
 }
+// 볼륨·지구력 등급을 한 단계 올리기 (설정 · 사람마다): 한 단계 아래 등급을 거의 플래시하는 사람은 기본 볼륨이 너무 쉬움
+const volUp = () => (state.settings.volUp ? 1 : 0);
 function grades(L = lvl()) {
-  const cs = sysColors();
+  const cs = sysColors(), u = volUp();
   if (cs) {
-    // 색은 한 색이 V 여러 단계에 걸칠 수 있어서 색 단위로 계산: 한계 = 내 색~다음 색, 볼륨 = 두 색 아래~한 색 아래
+    // 색은 한 색이 V 여러 단계에 걸칠 수 있어서 색 단위로 계산: 한계 = 내 색~다음 색, 볼륨 = 두 색 아래~한 색 아래 (volUp이면 한 색 아래~내 색)
     const i = colorIdx(L), n = k => cs[Math.max(0, Math.min(cs.length - 1, k))].n;
     const rg = (a2, b2) => (n(a2) === n(b2) ? n(a2) : `${n(a2)}~${n(b2)}`);
-    return { proj: rg(i, i + 1), vol: rg(i - 2, i - 1), easy: rg(i - 3, i - 2), warm: i <= 3 ? n(0) : `${n(i - 3)} 이하` };
+    return { proj: rg(i, i + 1), vol: rg(i - 2 + u, i - 1 + u), easy: rg(i - 3 + u, i - 2 + u), warm: i <= 3 ? n(0) : `${n(i - 3)} 이하` };
   }
   const top = gradeSys() === 'v' ? 'V10+' : gName(10);
-  return { proj: L >= 10 ? top : gRange(L, L + 1), vol: gRange(L - 2, L - 1), easy: gRange(L - 3, L - 2), warm: L <= 3 ? gName(0) : `${gName(L - 3)} 이하` };
+  return { proj: L >= 10 ? top : gRange(L, L + 1), vol: gRange(L - 2 + u, L - 1 + u), easy: gRange(L - 3 + u, L - 2 + u), warm: L <= 3 ? gName(0) : `${gName(L - 3)} 이하` };
 }
 function fill(str) {
   if (!str) return str;
@@ -657,6 +659,8 @@ function levelCard() {
     <p class="hint"><b>대부분 완등할 수 있는 가장 높은 등급</b>을 고르세요. 기준은 자연 바위 V 등급이나 다니는 암장 색 중 편한 쪽으로 바꿀 수 있습니다. 문제 난이도, 행보드, 풀업, 록오프, 집 운동 횟수와 변형이 레벨에 맞게 바뀝니다.</p>
     ${sysSeg}
     ${btns}
+    ${set ? `<div class="field"><span>볼륨·지구력 등급</span><div class="seg" role="group" aria-label="볼륨 등급">${[[0, '기본'], [1, '한 단계 위']].map(([v, l]) => `<button class="${volUp() === v ? 'on' : ''}" data-act="vol-up" data-v="${v}" aria-pressed="${volUp() === v}">${l}</button>`).join('')}</div></div>
+    <p class="hint">${volUp() ? `볼륨 <b>${g.vol}</b> · 지구력 <b>${g.easy}</b>로 합니다.` : `지금 볼륨은 <b>${g.vol}</b>입니다.`} 볼륨 등급의 위쪽 색을 거의 한 번에 푼다면 "한 단계 위"를 고르세요. 레벨(행보드·풀업 강도)은 그대로이고 볼륨·지구력 문제 색만 올라갑니다.</p>` : ''}
     <div class="lv-info">
       <b>V${L} · ${t.title || t.name}${set ? '' : ' (고르기 전 기본값)'}</b>
       <p>${t.who ? `<em class="lv-who">${t.who} · ${t.name}(${t.range})</em><br>` : ''}${t.focus || t.sub}</p>
@@ -1343,6 +1347,11 @@ document.addEventListener('click', e => {
     case 'prep-reset': if (confirm('이번 주 준비·장보기 목록을 처음 상태로 되돌릴까요?')) { delete state.prepList; return commit(); } return;
     case 'prep': { const pc = prepChecks(d, true); pc[b.dataset.id] = !pc[b.dataset.id]; return commit(); }
     case 'time': dayW(d).time = b.dataset.v; return commit();
+    case 'vol-up': {
+      state.settings.volUp = b.dataset.v === '1';
+      commit();
+      return toast(`볼륨 ${grades().vol} · 지구력 ${grades().easy}로 바꿨어요`);
+    }
     case 'set-fold': {
       const o = (state.meta.setOpen = isObj(state.meta.setOpen) ? state.meta.setOpen : {});
       o[b.dataset.k] = !o[b.dataset.k];
