@@ -3,7 +3,7 @@
 
 // ---------- 저장 ----------
 const KEY = 'bt.v1';
-const APP_VERSION = 'v51'; // 배포할 때 sw.js의 CACHE와 함께 올림
+const APP_VERSION = 'v53'; // 배포할 때 sw.js의 CACHE와 함께 올림
 function freshState() {
   return normalize({ v: 1, settings: {}, days: {}, weeks: {}, meta: {}, timer: {} });
 }
@@ -165,16 +165,18 @@ function colorIdx(L = lvl()) {
   if (isNum(i) && cs[i] && cs[i].lo === L) return i;
   return cs.indexOf(colorAt(L));
 }
+// 볼륨·지구력 등급을 한 단계 올리기 (설정 · 사람마다): 한 단계 아래 등급을 거의 플래시하는 사람은 기본 볼륨이 너무 쉬움
+const volUp = () => (state.settings.volUp ? 1 : 0);
 function grades(L = lvl()) {
-  const cs = sysColors();
+  const cs = sysColors(), u = volUp();
   if (cs) {
-    // 색은 한 색이 V 여러 단계에 걸칠 수 있어서 색 단위로 계산: 한계 = 내 색~다음 색, 볼륨 = 두 색 아래~한 색 아래
+    // 색은 한 색이 V 여러 단계에 걸칠 수 있어서 색 단위로 계산: 한계 = 내 색~다음 색, 볼륨 = 두 색 아래~한 색 아래 (volUp이면 한 색 아래~내 색)
     const i = colorIdx(L), n = k => cs[Math.max(0, Math.min(cs.length - 1, k))].n;
     const rg = (a2, b2) => (n(a2) === n(b2) ? n(a2) : `${n(a2)}~${n(b2)}`);
-    return { proj: rg(i, i + 1), vol: rg(i - 2, i - 1), easy: rg(i - 3, i - 2), warm: i <= 3 ? n(0) : `${n(i - 3)} 이하` };
+    return { proj: rg(i, i + 1), vol: rg(i - 2 + u, i - 1 + u), easy: rg(i - 3 + u, i - 2 + u), warm: i <= 3 ? n(0) : `${n(i - 3)} 이하` };
   }
   const top = gradeSys() === 'v' ? 'V10+' : gName(10);
-  return { proj: L >= 10 ? top : gRange(L, L + 1), vol: gRange(L - 2, L - 1), easy: gRange(L - 3, L - 2), warm: L <= 3 ? gName(0) : `${gName(L - 3)} 이하` };
+  return { proj: L >= 10 ? top : gRange(L, L + 1), vol: gRange(L - 2 + u, L - 1 + u), easy: gRange(L - 3 + u, L - 2 + u), warm: L <= 3 ? gName(0) : `${gName(L - 3)} 이하` };
 }
 function fill(str) {
   if (!str) return str;
@@ -613,10 +615,13 @@ function weekStrip(date, target) {
   }).join('')}</div>`;
 }
 
+const GEAR = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.5 3h-5l-.4 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2l.4 2.6h5l.4-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>';
 function appbar(eyebrow, title, act, extra = '') {
+  // 설정은 하단 탭 대신 모든 화면 오른쪽 위 톱니바퀴 (하단은 운동·식단·타이머·기록·주간)
+  const gear = `<button class="nav-btn gear ${ui.tab === 'settings' ? 'on' : ''}" data-act="tab" data-tab="settings" aria-label="설정">${GEAR}</button>`;
   return `<header class="appbar">
     <div class="ab-l"><div class="eyebrow">${eyebrow}</div><h1 class="ab-title">${title}</h1></div>
-    ${act ? `<div class="ab-r"><button class="nav-btn" data-act="${act}" data-delta="-1" aria-label="이전">${ic('chevL')}</button><button class="nav-btn" data-act="${act}" data-delta="1" aria-label="다음">${ic('chevR')}</button></div>` : extra}
+    <div class="ab-r">${act ? `<button class="nav-btn" data-act="${act}" data-delta="-1" aria-label="이전">${ic('chevL')}</button><button class="nav-btn" data-act="${act}" data-delta="1" aria-label="다음">${ic('chevR')}</button>` : extra}${gear}</div>
   </header>`;
 }
 function eyebrowFor(date) {
@@ -657,6 +662,8 @@ function levelCard() {
     <p class="hint"><b>대부분 완등할 수 있는 가장 높은 등급</b>을 고르세요. 기준은 자연 바위 V 등급이나 다니는 암장 색 중 편한 쪽으로 바꿀 수 있습니다. 문제 난이도, 행보드, 풀업, 록오프, 집 운동 횟수와 변형이 레벨에 맞게 바뀝니다.</p>
     ${sysSeg}
     ${btns}
+    ${set ? `<div class="field"><span>볼륨·지구력 등급</span><div class="seg" role="group" aria-label="볼륨 등급">${[[0, '기본'], [1, '한 단계 위']].map(([v, l]) => `<button class="${volUp() === v ? 'on' : ''}" data-act="vol-up" data-v="${v}" aria-pressed="${volUp() === v}">${l}</button>`).join('')}</div></div>
+    <p class="hint">${volUp() ? `볼륨 <b>${g.vol}</b> · 지구력 <b>${g.easy}</b>로 합니다.` : `지금 볼륨은 <b>${g.vol}</b>입니다.`} 볼륨 등급의 위쪽 색을 거의 한 번에 푼다면 "한 단계 위"를 고르세요. 레벨(행보드·풀업 강도)은 그대로이고 볼륨·지구력 문제 색만 올라갑니다.</p>` : ''}
     <div class="lv-info">
       <b>V${L} · ${t.title || t.name}${set ? '' : ' (고르기 전 기본값)'}</b>
       <p>${t.who ? `<em class="lv-who">${t.who} · ${t.name}(${t.range})</em><br>` : ''}${t.focus || t.sub}</p>
@@ -909,7 +916,19 @@ function viewToday() {
   const d = ui.date, t = todayStr();
   return appbar(eyebrowFor(d), longDate(d), 'nav') +
     (d !== t ? `<button class="back-today" data-act="goto" data-target="today" data-date="${t}">오늘로 돌아가기</button>` : '') +
-    weekStrip(d, 'today') + onboardCard() + morningCard(d) + goalCard(d) + backupNag() + sessionBlock(d) + (ui.picking ? '' : loadCard(d)) + dietCard(d) + prepCard(d);
+    weekStrip(d, 'today') + onboardCard() + morningCard(d) + goalCard(d) + backupNag() + sessionBlock(d) + (ui.picking ? '' : loadCard(d)) + dietMini(d);
+}
+// 운동 탭 아래: 오늘 식단 요약 한 줄 (누르면 식단 탭)
+function dietMini(d) {
+  const tot = foodTotals(d), tg = targets(d), kt = tg[isGymDay(d) ? 'gym' : 'rest'];
+  return `<button class="diet-mini" data-act="tab" data-tab="diet">${ic('food')}<span><b>식단</b><small>${tot.n ? `${Math.round(tot.k).toLocaleString()} / ${kt.toLocaleString()}kcal · 단백질 ${Math.round(tot.p)} / ${tg.protein}g` : '아직 기록 안 함 · 눌러서 기록'}</small></span>${ic('chevR')}</button>`;
+}
+// ---------- 탭: 식단 ----------
+function viewDiet() {
+  const d = ui.date, t = todayStr();
+  return appbar(`<span class="eb-tag">DIET</span> ${isGymDay(d) ? '암장 날' : '쉬는 날'}`, longDate(d), 'nav') +
+    (d !== t ? `<button class="back-today" data-act="goto" data-target="diet" data-date="${t}">오늘로 돌아가기</button>` : '') +
+    weekStrip(d, 'diet') + coachCard(d) + dietCard(d) + prepCard(d);
 }
 
 // ---------- 포커스 모드 ----------
@@ -1088,6 +1107,7 @@ function buildReport(mon) {
   L.push(`- 볼륨 완등 최고 ${s.brownMax ?? '-'}개`);
   { const ls = weekDates(mon).map(loadOf).filter(Boolean); L.push(`- 운동량(시간×RPE) 합계 ${ls.reduce((a, l) => a + l.au, 0).toLocaleString()} · 시간·RPE 직접 기록 ${ls.filter(l => l.logged).length}/${ls.length}일`); }
   { const dt = s.diet, tg = targets(addDays(mon, 6)); L.push(`- 식단 기록 ${dt.logged}일 · 평균 단백질 ${isNum(dt.p) ? Math.round(dt.p) + 'g' : '-'} / ${tg.protein}g · 암장 날 평균 ${isNum(dt.kGym) ? Math.round(dt.kGym) + 'kcal' : '-'} / ${tg.gym} · 쉬는 날 평균 ${isNum(dt.kRest) ? Math.round(dt.kRest) + 'kcal' : '-'} / ${tg.rest}`); }
+  { const wc = weekCoach(addDays(mon, 6) < todayStr() ? addDays(mon, 6) : todayStr()); L.push(`- 식단 코치(${strictCoach() ? '엄격' : '순하게'}) 날짜별 등급: ${wc.grades.map(x => `${md(x.d)} ${x.g || '-'}`).join(' · ')} · ${wc.L.filter(x => x.lv !== 'ok').map(x => x.t).join(' / ') || '이상 없음'}`); }
   L.push('');
   L.push('## 앱 자동 판정');
   v.cards.forEach(c => L.push(`- [${c.lv === 'warn' ? '주의' : c.lv === 'ok' ? '정상' : '참고'}] ${c.t}: ${c.b}`));
@@ -1176,6 +1196,8 @@ function viewSettings() {
       </div>
       <div class="field"><span>한 끼 밥 양</span><div class="seg" role="group" aria-label="한 끼 밥 양">${[[0, '자동'], [0.5, '½공기'], [2 / 3, '⅔공기'], [1, '1공기']].map(([v, l]) => { const on = v ? Math.abs((st.riceBowl || 0) - v) < 0.01 : !isNum(st.riceBowl); return `<button class="${on ? 'on' : ''}" data-act="f-rice" data-v="${v}" aria-pressed="${on}">${l}</button>`; }).join('')}</div></div>
       <p class="hint">${isNum(st.riceBowl) ? `점심·저녁 추천과 급식 점심, "한 번에 기록"이 밥 ${qtyText(st.riceBowl)}공기로 들어갑니다. 칼로리 목표보다 모자라면 반찬·단백질로 채우세요.` : '자동: 목표 칼로리에 맞춰 끼니마다 밥 양을 0.5공기 단위로 정합니다. 평소 먹는 양이 정해져 있으면 골라 두세요.'}</p>
+      <div class="field"><span>식단 코치</span><div class="seg theme-seg" role="group">${[['strict', '엄격하게'], ['soft', '순하게']].map(([v, l]) => { const on = (st.coachTone || 'strict') === v; return `<button class="${on ? 'on' : ''}" data-act="set-v" data-k="coachTone" data-v="${v}" aria-pressed="${on}">${l}</button>`; }).join('')}</div></div>
+      <p class="hint">${(st.coachTone || 'strict') === 'strict' ? '엄격: 목표 칼로리 5% 넘으면 경고, 15% 넘으면 위반 · 단백질 90% 미만 경고 · 간식(튀김·단 것)은 하루 200kcal + 주 1회 암장 날 자유 간식 500kcal까지 · 술·면+밥도 짚습니다. 너무 적게 먹은 날도 똑같이 경고합니다.' : '순하게: 목표 칼로리 10% 넘으면 경고, 25% 넘으면 위반 · 단백질 80% 미만 경고 · 간식은 하루 300kcal + 주 1회 자유 간식 700kcal까지, 넘어도 참고로만 보여 줍니다.'} 이 기기(나)에만 적용됩니다.</p>
       <div class="field"><span>암장 가기 전 식사</span>${seg('preMeal', [['yes', '먹을 수 있음'], ['no', '어려움 (퇴근 후 바로)']])}</div>
       <p class="hint">${st.preMeal === 'no' ? '운동 전 간식 칸 없이 점심을 든든히, 운동 중 마시는 것(스포츠음료·두유), 운동 직후 단백질 음료로 추천합니다.' : '운동 1~1.5시간 전 계란, 30분 전 바나나처럼 운동 전 간식을 넣어 추천합니다. 퇴근 후 바로 가서 못 먹는다면 "어려움"을 고르세요.'} 이 설정은 이 기기(나)에만 적용됩니다.</p>
       <p class="hint">비워 두면 자동으로 계산합니다. 지금 목표: 암장 날 <b>${tg.gym}kcal</b> · 쉬는 날 <b>${tg.rest}kcal</b> · 단백질 <b>${tg.protein}g</b>. ${a.none ? '체중을 넣으면 계산을 시작합니다.' : a.bmr ? `기초대사량 ${a.bmrVal}kcal(${{ inbody: '인바디 측정값', fat: '인바디 체지방률 · 제지방량 기준', mifflin: '성별·나이·키·최근 7일 체중' }[a.src]}) × 활동량` + (goalOf() === 'cut' ? ' × 0.82 (감량)' : goalOf() === 'gain' ? ' × 1.1 (증량)' : '') + '으로 계산했어요.' : '성별·나이·키를 넣으면 더 정확해집니다 (지금은 체중만으로 추정).'} 끼니 추천의 밥 양도 이 목표에 맞춰 늘거나 줄어듭니다.</p>
@@ -1229,7 +1251,7 @@ function themeCard() {
 }
 
 // ---------- 렌더 ----------
-const VIEWS = { today: viewToday, record: viewRecord, week: viewWeek, settings: viewSettings };
+const VIEWS = { today: viewToday, diet: viewDiet, record: viewRecord, week: viewWeek, settings: viewSettings };
 function render() {
   const main = document.getElementById('main');
   main.innerHTML = (VIEWS[ui.tab] || viewToday)();
@@ -1295,7 +1317,7 @@ document.addEventListener('click', e => {
     case 'weeknav': ui.weekMon = addDays(ui.weekMon, 7 * b.dataset.delta); return render();
     case 'goto':
       if (b.dataset.target === 'record') { ui.recDate = d; ui.tab = 'record'; }
-      else { ui.date = d; ui.tab = 'today'; ui.picking = false; }
+      else { ui.date = d; ui.tab = b.dataset.target === 'diet' ? 'diet' : 'today'; ui.picking = false; }
       return render();
     case 'pick': {
       if (d <= todayStr() && !day(d).rec) dayW(d).rec = recommend(d).id; // 추천과 실제를 비교해 피드백에 사용
@@ -1343,6 +1365,11 @@ document.addEventListener('click', e => {
     case 'prep-reset': if (confirm('이번 주 준비·장보기 목록을 처음 상태로 되돌릴까요?')) { delete state.prepList; return commit(); } return;
     case 'prep': { const pc = prepChecks(d, true); pc[b.dataset.id] = !pc[b.dataset.id]; return commit(); }
     case 'time': dayW(d).time = b.dataset.v; return commit();
+    case 'vol-up': {
+      state.settings.volUp = b.dataset.v === '1';
+      commit();
+      return toast(`볼륨 ${grades().vol} · 지구력 ${grades().easy}로 바꿨어요`);
+    }
     case 'set-fold': {
       const o = (state.meta.setOpen = isObj(state.meta.setOpen) ? state.meta.setOpen : {});
       o[b.dataset.k] = !o[b.dataset.k];

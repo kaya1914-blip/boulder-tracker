@@ -339,6 +339,165 @@ function foodTotals(date) {
   return { k: t.k, p: t.p, n: all.length, names: all.slice(0, 6).map(it => foodOf(it).n.replace(/ \(.*\)$/, '')).join(', ') + (all.length > 6 ? ' 외' : '') };
 }
 
+// ---------- 식단 코치 ----------
+// 기록한 식단을 규칙(목표 칼로리·단백질, 술은 주 1회 이하·암장 날 금지, 튀김·단 것, 면+밥)으로 판정.
+// '엄격'(기본)은 허용 범위가 좁고 위반을 그대로 말함. 덜 먹는 것도 똑같이 엄격하게 봄 (회복·손가락 부상).
+// 코치 강도는 사람마다 설정 → 식단 목표에서 (이 기기에만 적용)
+const strictCoach = () => state.settings.coachTone !== 'soft';
+// snack: 매일 허용 간식(튀김·단 것) kcal · treat: 주 1회 자유 간식 상한 (암장 날)
+const COACH_TOL = { strict: { over: 1.05, overBad: 1.15, under: 0.85, prot: 0.9, protBad: 0.7, snack: 200, treat: 500 }, soft: { over: 1.1, overBad: 1.25, under: 0.8, prot: 0.8, protBad: 0.6, snack: 300, treat: 700 } };
+// 간식은 금지가 아니라 한도: ① 매일 snack kcal까지 ② 운동 직전·중·직후는 연료(안 셈) ③ 주(월~일) 1회 암장 날 자유 간식
+const junkOf = F => kcalOf(F.kinds.fried.concat(F.kinds.sweet));
+function freeTreatDay(date) {
+  const mon = mondayOf(date), T = coachTol();
+  for (let i = 0; i < 7; i++) { const d = addDays(mon, i), F = dayFood(d); if (F.gym && junkOf(F) > T.snack) return d; }
+  return null;
+}
+const coachTol = () => COACH_TOL[strictCoach() ? 'strict' : 'soft'];
+const ALC_RE = /소주|맥주|막걸리|와인|하이볼|위스키|칵테일|사케|청하|복분자|양주|고량주|보드카|진토닉/;
+const FRIED_RE = /후라이드|양념치킨|간장치킨|순살치킨|반반 치킨|치킨 반 마리|치킨 1조각|치킨 너겟|치킨 텐더|시즈닝 치킨|튀김|돈까스|돈가스|까스|탕수육|피자|핫도그|강정|깐풍|유린기|고로케|크로켓/;
+const SWEET_RE = /콜라|사이다|프라푸치노|스무디|바닐라라떼|케이크|아이스크림|과자|쿠키|도넛|초콜릿|초코바|사탕|마카롱|와플|빙수|버블티|밀크티|식혜|젤리|에이드|아이스티|초코파이/;
+const NOT_SWEET = /프로틴|단백질|그릭|땅콩버터|치아바타|깜빠뉴|통밀|샐러드빵|샌드위치|^버터$|^크림치즈$|제로|쌀과자|뻥튀기/;
+const NOODLE_RE = /라면|국수|우동|짜장|짬뽕|냉면|칼국수|쫄면|파스타|스파게티|소바|라멘/;
+const WORKOUT_SLOTS = ['n', 'i', 'a']; // 운동 직전·중·직후의 단 음료·간식은 연료라 감점 안 함
+function foodKind(it, slot) {
+  const f = foodOf(it), n = f.n || '';
+  if (ALC_RE.test(n) && !/논알콜|무알콜/.test(n)) return 'alc';
+  if (FRIED_RE.test(n)) return 'fried';
+  if ((SWEET_RE.test(n) || f.c === '디저트') && !NOT_SWEET.test(n) && !WORKOUT_SLOTS.includes(slot)) return 'sweet';
+  return '';
+}
+const shortName = it => foodOf(it).n.replace(/ \(.*\)$/, '');
+// 하루 식단 사실 (판정 재료)
+function dayFood(date) {
+  const fd = day(date).food || {}, gym = isGymDay(date), tg = targets(date), tot = foodTotals(date);
+  const kinds = { alc: [], fried: [], sweet: [] }, mix = [];
+  Object.entries(fd).forEach(([sl, list]) => {
+    (list || []).forEach(it => { const kd = foodKind(it, sl); if (kd) kinds[kd].push(it); });
+    if ((list || []).some(it => NOODLE_RE.test(foodOf(it).n)) && (list || []).some(it => /밥|햇반/.test(foodOf(it).n) && !/덮밥|볶음밥|김밥|비빔밥|국밥/.test(foodOf(it).n))) mix.push(sl);
+  });
+  return { gym, n: tot.n, k: Math.round(tot.k), p: Math.round(tot.p), kt: tg[gym ? 'gym' : 'rest'], pt: tg.protein, kinds, mix };
+}
+const kcalOf = list => Math.round(sumItems(list).k);
+const namesOf = list => [...new Set(list.map(shortName))].slice(0, 3).join(', ');
+const pct = v => Math.round(v * 100) + '%';
+function slotName(date, id) { const sl = slotsFor(date).find(x => x.id === id); return sl ? sl.t.replace(/ \(.*\)$|·.*$/g, '').trim() : id; }
+
+function dayCoach(date) {
+  const T = coachTol(), strict = strictCoach(), today = todayStr(), F = dayFood(date), risk = !!goalRisk();
+  const fd = day(date).food || {}, open = slotsFor(date).filter(sl => sl.sug.length && !(fd[sl.id] || []).length);
+  const live = date === today && open.length > 0; // 아직 끼니가 남은 오늘
+  const L = [], add = (lv, t) => L.push({ lv, t }), rules = [];
+  const bad = risk ? 'warn' : 'bad'; // 목표가 저체중이면 '더 먹었다'를 위반으로 몰지 않음
+  const rest = open.reduce((a, sl) => { const t = sumItems(sugItems(sl.sug)); return { k: a.k + t.k, p: a.p + t.p }; }, { k: 0, p: 0 });
+  const pk = Math.round(F.k + (live ? rest.k : 0)), pp = Math.round(F.p + (live ? rest.p : 0));
+  if (!F.n) {
+    if (date < today) add('bad', '식단 기록 없음 · 안 적은 날은 관리 안 된 날로 봅니다');
+    else add('info', `아직 기록 없음 · 오늘 목표 ${F.kt.toLocaleString()}kcal · 단백질 ${F.pt}g`);
+  } else {
+    // 칼로리
+    if (live && F.k > F.kt * T.over) add(strict ? bad : 'warn', `이미 목표 초과 · ${F.k.toLocaleString()} / ${F.kt.toLocaleString()}kcal (+${(F.k - F.kt).toLocaleString()}) · 남은 끼니는 밥 빼고 단백질 반찬·채소만`);
+    else if (live && pk > F.kt * T.over) add('warn', `남은 끼니를 추천대로 먹으면 ${pk.toLocaleString()}kcal (+${(pk - F.kt).toLocaleString()}) · 밥 양이나 간식 하나를 줄이세요`);
+    else if (!live && F.k > F.kt * T.over) add(F.k > F.kt * T.overBad ? bad : 'warn', `칼로리 초과 · ${F.k.toLocaleString()} / ${F.kt.toLocaleString()}kcal (+${(F.k - F.kt).toLocaleString()}, ${pct(F.k / F.kt)})`);
+    else if (!live && F.k < F.kt * T.under) add(F.gym || risk || F.k < F.kt * 0.7 ? 'bad' : 'warn', `너무 적게 먹음 · ${F.k.toLocaleString()} / ${F.kt.toLocaleString()}kcal (${pct(F.k / F.kt)}) · ${F.gym ? '운동한 날 덜 먹으면 회복이 늦고, 다음 날 허기로 몰아 먹게 됩니다' : '적게 먹는 날이 이어지면 근육·손가락 힘부터 빠집니다'}`);
+    else if (!live) add('ok', `칼로리 ${F.k.toLocaleString()} / ${F.kt.toLocaleString()}kcal · 목표 범위`);
+    // 단백질
+    if (!live && F.p < F.pt * T.prot) add(F.p < F.pt * T.protBad ? 'bad' : 'warn', `단백질 부족 · ${F.p} / ${F.pt}g (${pct(F.p / F.pt)})`);
+    else if (!live) add('ok', `단백질 ${F.p} / ${F.pt}g`);
+    else if (pp < F.pt * T.prot) add('warn', `남은 끼니까지 먹어도 단백질 ${F.pt - pp}g 모자람 · 아래 추천으로 채우세요`);
+    // 술·튀김·단 것·면+밥
+    const A = F.kinds.alc, Fr = F.kinds.fried, Sw = F.kinds.sweet;
+    if (A.length) add(F.gym ? 'bad' : strict ? 'warn' : 'info', F.gym ? `암장 날 술 · 규칙 위반 (${namesOf(A)} ${kcalOf(A)}kcal) · 근육 회복과 수면의 질이 떨어집니다` : `술 ${kcalOf(A)}kcal (${namesOf(A)}) · 주 1회 한도에 들어갑니다`);
+    const jk = junkOf(F), free = freeTreatDay(date), J = Fr.concat(Sw);
+    if (jk && jk <= T.snack) add('ok', `간식 ${jk}kcal (${namesOf(J)}) · 하루 허용 ${T.snack}kcal 안`);
+    else if (jk && free === date && jk <= T.treat) add('ok', `이번 주 자유 간식 · ${namesOf(J)} ${jk}kcal (주 1회 · 암장 날)`);
+    else if (jk) {
+      const why = free === date ? `자유 간식도 ${T.treat}kcal까지` : F.gym ? `이번 주 자유 간식은 ${md(free)}에 이미 씀 · 평소엔 ${T.snack}kcal까지` : `쉬는 날 간식은 ${T.snack}kcal까지 · 자유 간식은 암장 날에`;
+      if (Fr.length) add(strict ? 'warn' : 'info', `튀김·기름진 음식 ${kcalOf(Fr)}kcal (${namesOf(Fr)})${strict ? ' · 같은 단백질이면 구이·수육으로' : ''}`);
+      if (Sw.length) add(strict ? 'warn' : 'info', `단 것 ${kcalOf(Sw)}kcal (${namesOf(Sw)})${strict ? ' · 배는 안 부르고 칼로리만 큽니다' : ''}`);
+      add('info', `간식 합계 ${jk}kcal · ${why}`);
+    }
+    if (F.mix.length) add(strict ? 'warn' : 'info', `면+밥 한 끼 (${F.mix.map(id => slotName(date, id)).join('·')}) · 탄수화물이 두 배`);
+    const miss = open.filter(sl => ['b', 'l', 'd'].includes(sl.id)); // 간식·운동 중 칸은 비어도 됨
+    if (date < today && miss.length) add('warn', `${miss.map(sl => sl.t.replace(/ \(.*\)$/, '')).join('·')} 기록 없음 · 굶었으면 괜찮지만, 안 적은 거면 판정이 틀립니다`);
+    if (!live && !L.some(x => x.lv === 'bad' || x.lv === 'warn')) add('ok', '오늘 규칙 모두 지킴');
+  }
+  // 등급: 하루가 끝났거나 끼니를 다 적은 날만
+  const nb = L.filter(x => x.lv === 'bad').length, nw = L.filter(x => x.lv === 'warn').length;
+  const sc = 100 - nb * 25 - nw * 10;
+  const grade = live || (!F.n && date >= today) ? null : !F.n ? 'F' : sc >= 90 ? 'A' : sc >= 75 ? 'B' : sc >= 60 ? 'C' : sc >= 40 ? 'D' : 'F';
+  // 오늘 지킬 것: 지난 7일 문제에서 오늘 할 일 한두 개
+  if (date === today) {
+    const W = weekFacts(date), leftK = F.kt - F.k, leftP = F.pt - F.p;
+    if (F.n && leftK > 0) rules.push(`남은 한도 <b>${leftK.toLocaleString()}kcal</b>${leftP > 0 ? ` · 단백질 <b>${leftP}g</b> 더` : ' · 단백질은 채움'}`);
+    if (!F.gym && W.restR && W.restR > T.over) rules.push(`지난 쉬는 날 평균 ${pct(W.restR)} → 오늘(쉬는 날)은 ${F.kt.toLocaleString()}kcal 넘기지 않기 · 간식은 단백질 음료·계란·그릭요거트만`);
+    if (F.gym && W.gymR && W.gymR < 0.85) rules.push(`지난 암장 날 평균 ${pct(W.gymR)} → 오늘은 최소 ${Math.round(F.kt * 0.9).toLocaleString()}kcal · 점심 밥 남기지 말고 운동 직후 단백질부터`);
+    if (F.gym) { if (W.alcDays) rules.push('오늘은 암장 날 · 술 금지'); }
+    else if (W.alcDays > 1) rules.push(`지난 7일 술 ${W.alcDays}회 (한도 주 1회 초과) → 앞으로 7일은 금주`);
+    else if (W.alcDays === 1) rules.push('지난 7일 술 1회 → 이번 주 한도는 이미 씀');
+    if (!rules.length) rules.push(`목표 ${F.kt.toLocaleString()}kcal · 단백질 ${F.pt}g`);
+    const fr = freeTreatDay(date);
+    rules.push(F.gym && (!fr || fr === date) ? `간식: 오늘은 암장 날이라 <b>이번 주 자유 간식 1회</b> 가능 · 운동 후 ${T.treat}kcal 안, 칼로리 목표 안에서` : `간식: 하루 <b>${T.snack}kcal</b>까지 OK (과일·그릭요거트·견과 한 줌이면 부담 적음)${fr ? '' : ' · 자유 간식은 암장 날에'}`);
+  }
+  return { L, grade, live, F, rules };
+}
+
+// 지난 7일 (오늘은 아직 진행 중이라 빼고 어제까지)
+function weekFacts(date) {
+  const end = date >= todayStr() ? addDays(todayStr(), -1) : date, T = coachTol();
+  const ds = Array.from({ length: 7 }, (_, i) => addDays(end, i - 6)).map(d => Object.assign({ d }, dayFood(d)));
+  const lg = ds.filter(x => x.n), avg = a => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : null);
+  const gymL = lg.filter(x => x.gym), restL = lg.filter(x => !x.gym);
+  return {
+    ds, lg, end, logged: lg.length,
+    gymR: gymL.length ? avg(gymL.map(x => x.k / x.kt)) : null, gymN: gymL.length,
+    restR: restL.length ? avg(restL.map(x => x.k / x.kt)) : null, restN: restL.length,
+    overDays: lg.filter(x => x.k > x.kt * T.over).length,
+    protHit: lg.filter(x => x.p >= x.pt * T.prot).length,
+    alcDays: lg.filter(x => x.kinds.alc.length).length, alcGym: lg.filter(x => x.kinds.alc.length && x.gym).length,
+    junkDays: lg.filter(x => junkOf(x) > T.snack && freeTreatDay(x.d) !== x.d).length, // 허용량·자유 간식을 넘은 날만
+  };
+}
+function weekCoach(date) {
+  const W = weekFacts(date), T = coachTol(), strict = strictCoach(), risk = !!goalRisk(), L = [], add = (lv, t) => L.push({ lv, t });
+  const miss = 7 - W.logged;
+  if (miss >= 3) add(strict ? 'bad' : 'warn', `식단 기록 ${W.logged}/7일 · 안 적은 날이 보통 제일 많이 먹은 날입니다`);
+  else if (miss) add('warn', `식단 기록 ${W.logged}/7일`);
+  if (W.logged >= 2) {
+    if (W.restR && W.restR > T.over) add(W.restR > T.overBad && !risk ? 'bad' : 'warn', `쉬는 날 평균 ${pct(W.restR)} (${W.restN}일) · 쉬는 날에 몰아 먹는 중`);
+    if (W.gymR && W.gymR < 0.85) add('warn', `암장 날 평균 ${pct(W.gymR)} (${W.gymN}일) · 운동한 날 덜 먹으면 쉬는 날 허기로 돌아옵니다`);
+    if (W.gymR && W.gymR > T.over) add(risk ? 'info' : 'warn', `암장 날 평균 ${pct(W.gymR)} (${W.gymN}일) · 운동한 날도 목표를 넘음`);
+    if (W.overDays >= 2) add(W.overDays >= 3 && strict && !risk ? 'bad' : 'warn', `목표 초과 ${W.overDays}일`);
+    if (W.protHit < W.logged * 0.7) add('warn', `단백질 목표 달성 ${W.protHit}/${W.logged}일`);
+    else add('ok', `단백질 목표 달성 ${W.protHit}/${W.logged}일`);
+  }
+  if (W.alcGym) add('bad', `암장 날 술 ${W.alcGym}회 · 규칙 위반`);
+  else if (W.alcDays > 1) add(strict ? 'bad' : 'warn', `술 ${W.alcDays}회 · 한도(주 1회) 초과`);
+  else if (W.alcDays === 1) add('info', '술 1회 · 한도 안');
+  if (W.junkDays >= 2) add('warn', `간식 한도(${T.snack}kcal·자유 간식 주 1회) 넘긴 날 ${W.junkDays}일`);
+  if (!L.some(x => x.lv === 'bad' || x.lv === 'warn') && W.logged >= 5) add('ok', '지난 7일 규칙 모두 지킴');
+  if (!L.length) add('info', '판정할 기록이 아직 적어요');
+  // 날짜별 등급 줄
+  const grades = W.ds.map(x => ({ d: x.d, g: dayCoach(x.d).grade }));
+  return { L, grades, W };
+}
+function coachCard(date) {
+  if (date > todayStr()) return '';
+  const dc = dayCoach(date), wc = weekCoach(date), strict = strictCoach();
+  const icn = { ok: 'check', info: 'info', warn: 'alert', bad: 'close' };
+  const row = x => `<li class="cc-${x.lv}">${ic(icn[x.lv])}<span>${x.t}</span></li>`;
+  const nb = wc.L.filter(x => x.lv === 'bad').length, nw = wc.L.filter(x => x.lv === 'warn').length;
+  const label = date === todayStr() ? '오늘' : `${md(date)} (${DOW[dow(date)]})`;
+  return `<section class="card coach">
+    <div class="card-h"><h2>식단 코치</h2><button class="link" data-act="tab" data-tab="settings">${strict ? '엄격' : '순하게'}</button></div>
+    <div class="cc-day"><b class="cc-grade g-${dc.grade || 'live'}">${dc.grade || '…'}</b><div><b>${label} ${dc.live ? '· 진행 중' : dc.grade ? '· 판정' : ''}</b><small>${dc.live ? '끼니를 다 적으면 등급이 나옵니다' : dc.grade ? 'A 모두 지킴 · B 경고 1~2 · C 이하 위반 있음' : ''}</small></div></div>
+    <ul class="cc-list">${dc.L.map(row).join('')}</ul>
+    ${dc.rules.length ? `<div class="cc-rule"><b>${ic('target')}오늘 지킬 것</b>${dc.rules.map(r => `<p>${r}</p>`).join('')}</div>` : ''}
+    <button class="cc-wk" data-act="f-cc-week" aria-expanded="${!!ui.ccWeek}"><span>지난 7일</span><span class="cc-g">${wc.grades.map(x => `<i class="g-${x.g || 'none'}" title="${md(x.d)}">${x.g || '·'}</i>`).join('')}</span><em>${nb ? `위반 ${nb}` : ''}${nb && nw ? ' · ' : ''}${nw ? `경고 ${nw}` : ''}${nb || nw ? '' : '이상 없음'}</em>${ic('chevR')}</button>
+    ${ui.ccWeek ? `<ul class="cc-list">${wc.L.map(row).join('')}</ul>` : ''}
+  </section>`;
+}
+
 // ---------- 식단 카드 ----------
 // ---------- 남은 단백질 채우기 ----------
 // 오늘 먹은 걸 적었는데 단백질이 모자라면, 남은 칼로리 안에서 단백질이 많은 간식을 골라 한 번에 '기타·간식'에 넣게
@@ -678,6 +837,7 @@ document.addEventListener('click', e => {
   switch (a) {
     case 'sheet-close': return closeSheet();
     case 'f-toggle': { const k = b.dataset.key, o = openSlots(); o.has(k) ? o.delete(k) : o.add(k); return render(); }
+    case 'f-cc-week': ui.ccWeek = !ui.ccWeek; return render();
     case 'f-pgap': {
       const before = JSON.stringify(day(d).food || {});
       const list = slotItems(d, 'o'), f = b.dataset.f, q = +b.dataset.q, ex = list.find(it => it.f === f);
