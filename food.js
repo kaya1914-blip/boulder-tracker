@@ -344,7 +344,15 @@ function foodTotals(date) {
 // '엄격'(기본)은 허용 범위가 좁고 위반을 그대로 말함. 덜 먹는 것도 똑같이 엄격하게 봄 (회복·손가락 부상).
 // 코치 강도는 사람마다 설정 → 식단 목표에서 (이 기기에만 적용)
 const strictCoach = () => state.settings.coachTone !== 'soft';
-const COACH_TOL = { strict: { over: 1.05, overBad: 1.15, under: 0.85, prot: 0.9, protBad: 0.7 }, soft: { over: 1.1, overBad: 1.25, under: 0.8, prot: 0.8, protBad: 0.6 } };
+// snack: 매일 허용 간식(튀김·단 것) kcal · treat: 주 1회 자유 간식 상한 (암장 날)
+const COACH_TOL = { strict: { over: 1.05, overBad: 1.15, under: 0.85, prot: 0.9, protBad: 0.7, snack: 200, treat: 500 }, soft: { over: 1.1, overBad: 1.25, under: 0.8, prot: 0.8, protBad: 0.6, snack: 300, treat: 700 } };
+// 간식은 금지가 아니라 한도: ① 매일 snack kcal까지 ② 운동 직전·중·직후는 연료(안 셈) ③ 주(월~일) 1회 암장 날 자유 간식
+const junkOf = F => kcalOf(F.kinds.fried.concat(F.kinds.sweet));
+function freeTreatDay(date) {
+  const mon = mondayOf(date), T = coachTol();
+  for (let i = 0; i < 7; i++) { const d = addDays(mon, i), F = dayFood(d); if (F.gym && junkOf(F) > T.snack) return d; }
+  return null;
+}
 const coachTol = () => COACH_TOL[strictCoach() ? 'strict' : 'soft'];
 const ALC_RE = /소주|맥주|막걸리|와인|하이볼|위스키|칵테일|사케|청하|복분자|양주|고량주|보드카|진토닉/;
 const FRIED_RE = /후라이드|양념치킨|간장치킨|순살치킨|반반 치킨|치킨 반 마리|치킨 1조각|치킨 너겟|치킨 텐더|시즈닝 치킨|튀김|돈까스|돈가스|까스|탕수육|피자|핫도그|강정|깐풍|유린기|고로케|크로켓/;
@@ -400,8 +408,15 @@ function dayCoach(date) {
     // 술·튀김·단 것·면+밥
     const A = F.kinds.alc, Fr = F.kinds.fried, Sw = F.kinds.sweet;
     if (A.length) add(F.gym ? 'bad' : strict ? 'warn' : 'info', F.gym ? `암장 날 술 · 규칙 위반 (${namesOf(A)} ${kcalOf(A)}kcal) · 근육 회복과 수면의 질이 떨어집니다` : `술 ${kcalOf(A)}kcal (${namesOf(A)}) · 주 1회 한도에 들어갑니다`);
-    if (Fr.length) add(strict ? 'warn' : 'info', `튀김·기름진 음식 ${kcalOf(Fr)}kcal (${namesOf(Fr)})${strict ? ' · 같은 단백질이면 구이·수육으로' : ''}`);
-    if (Sw.length) add(strict ? 'warn' : 'info', `단 것 ${kcalOf(Sw)}kcal (${namesOf(Sw)})${strict ? ' · 배는 안 부르고 칼로리만 큽니다' : ''}`);
+    const jk = junkOf(F), free = freeTreatDay(date), J = Fr.concat(Sw);
+    if (jk && jk <= T.snack) add('ok', `간식 ${jk}kcal (${namesOf(J)}) · 하루 허용 ${T.snack}kcal 안`);
+    else if (jk && free === date && jk <= T.treat) add('ok', `이번 주 자유 간식 · ${namesOf(J)} ${jk}kcal (주 1회 · 암장 날)`);
+    else if (jk) {
+      const why = free === date ? `자유 간식도 ${T.treat}kcal까지` : F.gym ? `이번 주 자유 간식은 ${md(free)}에 이미 씀 · 평소엔 ${T.snack}kcal까지` : `쉬는 날 간식은 ${T.snack}kcal까지 · 자유 간식은 암장 날에`;
+      if (Fr.length) add(strict ? 'warn' : 'info', `튀김·기름진 음식 ${kcalOf(Fr)}kcal (${namesOf(Fr)})${strict ? ' · 같은 단백질이면 구이·수육으로' : ''}`);
+      if (Sw.length) add(strict ? 'warn' : 'info', `단 것 ${kcalOf(Sw)}kcal (${namesOf(Sw)})${strict ? ' · 배는 안 부르고 칼로리만 큽니다' : ''}`);
+      add('info', `간식 합계 ${jk}kcal · ${why}`);
+    }
     if (F.mix.length) add(strict ? 'warn' : 'info', `면+밥 한 끼 (${F.mix.map(id => slotName(date, id)).join('·')}) · 탄수화물이 두 배`);
     const miss = open.filter(sl => ['b', 'l', 'd'].includes(sl.id)); // 간식·운동 중 칸은 비어도 됨
     if (date < today && miss.length) add('warn', `${miss.map(sl => sl.t.replace(/ \(.*\)$/, '')).join('·')} 기록 없음 · 굶었으면 괜찮지만, 안 적은 거면 판정이 틀립니다`);
@@ -420,7 +435,9 @@ function dayCoach(date) {
     if (F.gym) { if (W.alcDays) rules.push('오늘은 암장 날 · 술 금지'); }
     else if (W.alcDays > 1) rules.push(`지난 7일 술 ${W.alcDays}회 (한도 주 1회 초과) → 앞으로 7일은 금주`);
     else if (W.alcDays === 1) rules.push('지난 7일 술 1회 → 이번 주 한도는 이미 씀');
-    if (!rules.length) rules.push(`목표 ${F.kt.toLocaleString()}kcal · 단백질 ${F.pt}g · 술·튀김·단 것 없이`);
+    if (!rules.length) rules.push(`목표 ${F.kt.toLocaleString()}kcal · 단백질 ${F.pt}g`);
+    const fr = freeTreatDay(date);
+    rules.push(F.gym && (!fr || fr === date) ? `간식: 오늘은 암장 날이라 <b>이번 주 자유 간식 1회</b> 가능 · 운동 후 ${T.treat}kcal 안, 칼로리 목표 안에서` : `간식: 하루 <b>${T.snack}kcal</b>까지 OK (과일·그릭요거트·견과 한 줌이면 부담 적음)${fr ? '' : ' · 자유 간식은 암장 날에'}`);
   }
   return { L, grade, live, F, rules };
 }
@@ -438,7 +455,7 @@ function weekFacts(date) {
     overDays: lg.filter(x => x.k > x.kt * T.over).length,
     protHit: lg.filter(x => x.p >= x.pt * T.prot).length,
     alcDays: lg.filter(x => x.kinds.alc.length).length, alcGym: lg.filter(x => x.kinds.alc.length && x.gym).length,
-    junkDays: lg.filter(x => x.kinds.fried.length || x.kinds.sweet.length).length,
+    junkDays: lg.filter(x => junkOf(x) > T.snack && freeTreatDay(x.d) !== x.d).length, // 허용량·자유 간식을 넘은 날만
   };
 }
 function weekCoach(date) {
@@ -457,7 +474,7 @@ function weekCoach(date) {
   if (W.alcGym) add('bad', `암장 날 술 ${W.alcGym}회 · 규칙 위반`);
   else if (W.alcDays > 1) add(strict ? 'bad' : 'warn', `술 ${W.alcDays}회 · 한도(주 1회) 초과`);
   else if (W.alcDays === 1) add('info', '술 1회 · 한도 안');
-  if (W.junkDays >= 3) add('warn', `튀김·단 것 먹은 날 ${W.junkDays}일`);
+  if (W.junkDays >= 2) add('warn', `간식 한도(${T.snack}kcal·자유 간식 주 1회) 넘긴 날 ${W.junkDays}일`);
   if (!L.some(x => x.lv === 'bad' || x.lv === 'warn') && W.logged >= 5) add('ok', '지난 7일 규칙 모두 지킴');
   if (!L.length) add('info', '판정할 기록이 아직 적어요');
   // 날짜별 등급 줄
