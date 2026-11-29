@@ -928,7 +928,7 @@ function viewDiet() {
   const d = ui.date, t = todayStr();
   return appbar(`<span class="eb-tag">DIET</span> ${isGymDay(d) ? '암장 날' : '쉬는 날'}`, longDate(d), 'nav') +
     (d !== t ? `<button class="back-today" data-act="goto" data-target="diet" data-date="${t}">오늘로 돌아가기</button>` : '') +
-    weekStrip(d, 'diet') + dietCard(d) + prepCard(d);
+    weekStrip(d, 'diet') + coachCard(d) + dietCard(d) + prepCard(d);
 }
 
 // ---------- 포커스 모드 ----------
@@ -1107,6 +1107,7 @@ function buildReport(mon) {
   L.push(`- 볼륨 완등 최고 ${s.brownMax ?? '-'}개`);
   { const ls = weekDates(mon).map(loadOf).filter(Boolean); L.push(`- 운동량(시간×RPE) 합계 ${ls.reduce((a, l) => a + l.au, 0).toLocaleString()} · 시간·RPE 직접 기록 ${ls.filter(l => l.logged).length}/${ls.length}일`); }
   { const dt = s.diet, tg = targets(addDays(mon, 6)); L.push(`- 식단 기록 ${dt.logged}일 · 평균 단백질 ${isNum(dt.p) ? Math.round(dt.p) + 'g' : '-'} / ${tg.protein}g · 암장 날 평균 ${isNum(dt.kGym) ? Math.round(dt.kGym) + 'kcal' : '-'} / ${tg.gym} · 쉬는 날 평균 ${isNum(dt.kRest) ? Math.round(dt.kRest) + 'kcal' : '-'} / ${tg.rest}`); }
+  { const wc = weekCoach(addDays(mon, 6) < todayStr() ? addDays(mon, 6) : todayStr()); L.push(`- 식단 코치(${strictCoach() ? '엄격' : '순하게'}) 날짜별 등급: ${wc.grades.map(x => `${md(x.d)} ${x.g || '-'}`).join(' · ')} · ${wc.L.filter(x => x.lv !== 'ok').map(x => x.t).join(' / ') || '이상 없음'}`); }
   L.push('');
   L.push('## 앱 자동 판정');
   v.cards.forEach(c => L.push(`- [${c.lv === 'warn' ? '주의' : c.lv === 'ok' ? '정상' : '참고'}] ${c.t}: ${c.b}`));
@@ -1195,6 +1196,8 @@ function viewSettings() {
       </div>
       <div class="field"><span>한 끼 밥 양</span><div class="seg" role="group" aria-label="한 끼 밥 양">${[[0, '자동'], [0.5, '½공기'], [2 / 3, '⅔공기'], [1, '1공기']].map(([v, l]) => { const on = v ? Math.abs((st.riceBowl || 0) - v) < 0.01 : !isNum(st.riceBowl); return `<button class="${on ? 'on' : ''}" data-act="f-rice" data-v="${v}" aria-pressed="${on}">${l}</button>`; }).join('')}</div></div>
       <p class="hint">${isNum(st.riceBowl) ? `점심·저녁 추천과 급식 점심, "한 번에 기록"이 밥 ${qtyText(st.riceBowl)}공기로 들어갑니다. 칼로리 목표보다 모자라면 반찬·단백질로 채우세요.` : '자동: 목표 칼로리에 맞춰 끼니마다 밥 양을 0.5공기 단위로 정합니다. 평소 먹는 양이 정해져 있으면 골라 두세요.'}</p>
+      <div class="field"><span>식단 코치</span><div class="seg theme-seg" role="group">${[['strict', '엄격하게'], ['soft', '순하게']].map(([v, l]) => { const on = (st.coachTone || 'strict') === v; return `<button class="${on ? 'on' : ''}" data-act="set-v" data-k="coachTone" data-v="${v}" aria-pressed="${on}">${l}</button>`; }).join('')}</div></div>
+      <p class="hint">${(st.coachTone || 'strict') === 'strict' ? '엄격: 목표 칼로리 5% 넘으면 경고, 15% 넘으면 위반 · 단백질 90% 미만 경고 · 술·튀김·단 것·면+밥을 모두 짚습니다. 너무 적게 먹은 날도 똑같이 경고합니다.' : '순하게: 목표 칼로리 10% 넘으면 경고, 25% 넘으면 위반 · 단백질 80% 미만 경고 · 튀김·단 것은 참고로만 보여 줍니다.'} 이 기기(나)에만 적용됩니다.</p>
       <div class="field"><span>암장 가기 전 식사</span>${seg('preMeal', [['yes', '먹을 수 있음'], ['no', '어려움 (퇴근 후 바로)']])}</div>
       <p class="hint">${st.preMeal === 'no' ? '운동 전 간식 칸 없이 점심을 든든히, 운동 중 마시는 것(스포츠음료·두유), 운동 직후 단백질 음료로 추천합니다.' : '운동 1~1.5시간 전 계란, 30분 전 바나나처럼 운동 전 간식을 넣어 추천합니다. 퇴근 후 바로 가서 못 먹는다면 "어려움"을 고르세요.'} 이 설정은 이 기기(나)에만 적용됩니다.</p>
       <p class="hint">비워 두면 자동으로 계산합니다. 지금 목표: 암장 날 <b>${tg.gym}kcal</b> · 쉬는 날 <b>${tg.rest}kcal</b> · 단백질 <b>${tg.protein}g</b>. ${a.none ? '체중을 넣으면 계산을 시작합니다.' : a.bmr ? `기초대사량 ${a.bmrVal}kcal(${{ inbody: '인바디 측정값', fat: '인바디 체지방률 · 제지방량 기준', mifflin: '성별·나이·키·최근 7일 체중' }[a.src]}) × 활동량` + (goalOf() === 'cut' ? ' × 0.82 (감량)' : goalOf() === 'gain' ? ' × 1.1 (증량)' : '') + '으로 계산했어요.' : '성별·나이·키를 넣으면 더 정확해집니다 (지금은 체중만으로 추정).'} 끼니 추천의 밥 양도 이 목표에 맞춰 늘거나 줄어듭니다.</p>
