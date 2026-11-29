@@ -615,10 +615,13 @@ function weekStrip(date, target) {
   }).join('')}</div>`;
 }
 
+const GEAR = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.5 3h-5l-.4 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2l.4 2.6h5l.4-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>';
 function appbar(eyebrow, title, act, extra = '') {
+  // 설정은 하단 탭 대신 모든 화면 오른쪽 위 톱니바퀴 (하단은 운동·식단·타이머·기록·주간)
+  const gear = `<button class="nav-btn gear ${ui.tab === 'settings' ? 'on' : ''}" data-act="tab" data-tab="settings" aria-label="설정">${GEAR}</button>`;
   return `<header class="appbar">
     <div class="ab-l"><div class="eyebrow">${eyebrow}</div><h1 class="ab-title">${title}</h1></div>
-    ${act ? `<div class="ab-r"><button class="nav-btn" data-act="${act}" data-delta="-1" aria-label="이전">${ic('chevL')}</button><button class="nav-btn" data-act="${act}" data-delta="1" aria-label="다음">${ic('chevR')}</button></div>` : extra}
+    <div class="ab-r">${act ? `<button class="nav-btn" data-act="${act}" data-delta="-1" aria-label="이전">${ic('chevL')}</button><button class="nav-btn" data-act="${act}" data-delta="1" aria-label="다음">${ic('chevR')}</button>` : extra}${gear}</div>
   </header>`;
 }
 function eyebrowFor(date) {
@@ -913,7 +916,19 @@ function viewToday() {
   const d = ui.date, t = todayStr();
   return appbar(eyebrowFor(d), longDate(d), 'nav') +
     (d !== t ? `<button class="back-today" data-act="goto" data-target="today" data-date="${t}">오늘로 돌아가기</button>` : '') +
-    weekStrip(d, 'today') + onboardCard() + morningCard(d) + goalCard(d) + backupNag() + sessionBlock(d) + (ui.picking ? '' : loadCard(d)) + dietCard(d) + prepCard(d);
+    weekStrip(d, 'today') + onboardCard() + morningCard(d) + goalCard(d) + backupNag() + sessionBlock(d) + (ui.picking ? '' : loadCard(d)) + dietMini(d);
+}
+// 운동 탭 아래: 오늘 식단 요약 한 줄 (누르면 식단 탭)
+function dietMini(d) {
+  const tot = foodTotals(d), tg = targets(d), kt = tg[isGymDay(d) ? 'gym' : 'rest'];
+  return `<button class="diet-mini" data-act="tab" data-tab="diet">${ic('food')}<span><b>식단</b><small>${tot.n ? `${Math.round(tot.k).toLocaleString()} / ${kt.toLocaleString()}kcal · 단백질 ${Math.round(tot.p)} / ${tg.protein}g` : '아직 기록 안 함 · 눌러서 기록'}</small></span>${ic('chevR')}</button>`;
+}
+// ---------- 탭: 식단 ----------
+function viewDiet() {
+  const d = ui.date, t = todayStr();
+  return appbar(`<span class="eb-tag">DIET</span> ${isGymDay(d) ? '암장 날' : '쉬는 날'}`, longDate(d), 'nav') +
+    (d !== t ? `<button class="back-today" data-act="goto" data-target="diet" data-date="${t}">오늘로 돌아가기</button>` : '') +
+    weekStrip(d, 'diet') + dietCard(d) + prepCard(d);
 }
 
 // ---------- 포커스 모드 ----------
@@ -1233,7 +1248,7 @@ function themeCard() {
 }
 
 // ---------- 렌더 ----------
-const VIEWS = { today: viewToday, record: viewRecord, week: viewWeek, settings: viewSettings };
+const VIEWS = { today: viewToday, diet: viewDiet, record: viewRecord, week: viewWeek, settings: viewSettings };
 function render() {
   const main = document.getElementById('main');
   main.innerHTML = (VIEWS[ui.tab] || viewToday)();
@@ -1299,7 +1314,7 @@ document.addEventListener('click', e => {
     case 'weeknav': ui.weekMon = addDays(ui.weekMon, 7 * b.dataset.delta); return render();
     case 'goto':
       if (b.dataset.target === 'record') { ui.recDate = d; ui.tab = 'record'; }
-      else { ui.date = d; ui.tab = 'today'; ui.picking = false; }
+      else { ui.date = d; ui.tab = b.dataset.target === 'diet' ? 'diet' : 'today'; ui.picking = false; }
       return render();
     case 'pick': {
       if (d <= todayStr() && !day(d).rec) dayW(d).rec = recommend(d).id; // 추천과 실제를 비교해 피드백에 사용
