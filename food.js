@@ -346,11 +346,11 @@ function foodTotals(date) {
 const strictCoach = () => state.settings.coachTone !== 'soft';
 // snack: 매일 허용 간식(튀김·단 것) kcal · treat: 주 1회 자유 간식 상한 (암장 날)
 const COACH_TOL = { strict: { over: 1.05, overBad: 1.15, under: 0.85, prot: 0.9, protBad: 0.7, snack: 200, treat: 500 }, soft: { over: 1.1, overBad: 1.25, under: 0.8, prot: 0.8, protBad: 0.6, snack: 300, treat: 700 } };
-// 간식은 금지가 아니라 한도: ① 매일 snack kcal까지 ② 운동 직전·중·직후는 연료(안 셈) ③ 주(월~일) 1회 암장 날 자유 간식
+// 간식은 금지가 아니라 한도: ① 매일 snack kcal까지 ② 운동 직전·중·직후는 연료(안 셈) ③ 주(월~일) 1회 자유 간식 (약속 있는 날·암장 날 운동 후 추천)
 const junkOf = F => kcalOf(F.kinds.fried.concat(F.kinds.sweet));
 function freeTreatDay(date) {
   const mon = mondayOf(date), T = coachTol();
-  for (let i = 0; i < 7; i++) { const d = addDays(mon, i), F = dayFood(d); if (F.gym && junkOf(F) > T.snack) return d; }
+  for (let i = 0; i < 7; i++) { const d = addDays(mon, i); if (junkOf(dayFood(d)) > T.snack) return d; }
   return null;
 }
 const coachTol = () => COACH_TOL[strictCoach() ? 'strict' : 'soft'];
@@ -410,9 +410,9 @@ function dayCoach(date) {
     if (A.length) add(F.gym ? 'bad' : strict ? 'warn' : 'info', F.gym ? `암장 날 술 · 규칙 위반 (${namesOf(A)} ${kcalOf(A)}kcal) · 근육 회복과 수면의 질이 떨어집니다` : `술 ${kcalOf(A)}kcal (${namesOf(A)}) · 주 1회 한도에 들어갑니다`);
     const jk = junkOf(F), free = freeTreatDay(date), J = Fr.concat(Sw);
     if (jk && jk <= T.snack) add('ok', `간식 ${jk}kcal (${namesOf(J)}) · 하루 허용 ${T.snack}kcal 안`);
-    else if (jk && free === date && jk <= T.treat) add('ok', `이번 주 자유 간식 · ${namesOf(J)} ${jk}kcal (주 1회 · 암장 날)`);
+    else if (jk && free === date && jk <= T.treat) add('ok', `이번 주 자유 간식 · ${namesOf(J)} ${jk}kcal (주 1회)`);
     else if (jk) {
-      const why = free === date ? `자유 간식도 ${T.treat}kcal까지` : F.gym ? `이번 주 자유 간식은 ${md(free)}에 이미 씀 · 평소엔 ${T.snack}kcal까지` : `쉬는 날 간식은 ${T.snack}kcal까지 · 자유 간식은 암장 날에`;
+      const why = free === date ? `자유 간식도 ${T.treat}kcal까지` : `이번 주 자유 간식은 ${md(free)}(${DOW[dow(free)]})에 이미 씀 · 평소엔 ${T.snack}kcal까지`;
       if (Fr.length) add(strict ? 'warn' : 'info', `튀김·기름진 음식 ${kcalOf(Fr)}kcal (${namesOf(Fr)})${strict ? ' · 같은 단백질이면 구이·수육으로' : ''}`);
       if (Sw.length) add(strict ? 'warn' : 'info', `단 것 ${kcalOf(Sw)}kcal (${namesOf(Sw)})${strict ? ' · 배는 안 부르고 칼로리만 큽니다' : ''}`);
       add('info', `간식 합계 ${jk}kcal · ${why}`);
@@ -437,7 +437,7 @@ function dayCoach(date) {
     else if (W.alcDays === 1) rules.push('지난 7일 술 1회 → 이번 주 한도는 이미 씀');
     if (!rules.length) rules.push(`목표 ${F.kt.toLocaleString()}kcal · 단백질 ${F.pt}g`);
     const fr = freeTreatDay(date);
-    rules.push(F.gym && (!fr || fr === date) ? `간식: 오늘은 암장 날이라 <b>이번 주 자유 간식 1회</b> 가능 · 운동 후 ${T.treat}kcal 안, 칼로리 목표 안에서` : `간식: 하루 <b>${T.snack}kcal</b>까지 OK (과일·그릭요거트·견과 한 줌이면 부담 적음)${fr ? '' : ' · 자유 간식은 암장 날에'}`);
+    rules.push(!fr || fr === date ? `간식: 하루 <b>${T.snack}kcal</b>까지 OK · <b>이번 주 자유 간식 1회</b>(${T.treat}kcal) 남음 · 약속 있는 날이나 ${F.gym ? '오늘 운동 후' : '암장 날 운동 후'}에 쓰세요` : `간식: 하루 <b>${T.snack}kcal</b>까지 OK (과일·그릭요거트·견과 한 줌) · 자유 간식은 ${md(fr)}에 씀`);
   }
   return { L, grade, live, F, rules };
 }
@@ -583,6 +583,11 @@ function slotBlock(date, sl, items) {
 }
 
 // ---------- 음식 고르기 시트 ----------
+// 즐겨찾기(별표)와 최근 검색해서 담은 음식: 사람(기기)마다 따로
+const favs = () => (state.favs = Array.isArray(state.favs) ? state.favs : []);
+const recentQ = () => (state.recentQ = Array.isArray(state.recentQ) ? state.recentQ : []);
+const foodById = id => FOOD_MAP[id] || myFoods().find(f => f.id === id);
+function pushRecentQ(id) { const r = recentQ(), i = r.indexOf(id); if (i >= 0) r.splice(i, 1); r.unshift(id); r.length = Math.min(r.length, 12); }
 function recentFoods() {
   const cnt = {};
   for (let i = 0; i < 30; i++) {
@@ -612,32 +617,27 @@ function foodFreq() {
   for (let i = 0; i < 30; i++) Object.values(day(addDays(todayStr(), -i)).food || {}).flat().forEach(it => { if (it.f) cnt[it.f] = (cnt[it.f] || 0) + 1; });
   return cnt;
 }
-// 한 번에 채우기: 추천 · 최근 같은 끼니(어제 등) · 내 조합 → 담기 목록에 통째로
+// 한 번에 채우기: 회사 급식(그날 메뉴가 있을 때) · 내 조합 → 담기 목록에 통째로. 그 아래 최근 검색한 음식
 function quickSets(sh) {
-  const sl = slotsFor(sh.date).find(s => s.id === sh.slot) || { sug: [] }, out = [], seen = new Set();
-  const key = items => items.map(it => (it.f || it.n) + ':' + it.q).sort().join('|');
-  for (let i = 1; i <= 30 && out.length < 3; i++) {
-    const d = addDays(sh.date, -i), items = ((day(d).food || {})[sh.slot] || []).filter(it => it.f);
-    if (!items.length || seen.has(key(items))) continue;
-    seen.add(key(items)); out.push({ t: i === 1 ? '어제 그대로' : `${md(d)} 그대로`, items });
-  }
-  if (sl.sug && sl.sug.length) {
-    const items = sugItems(sl.sug);
-    if (!seen.has(key(items))) {
-      if (sl.cafe) out.unshift({ t: `오늘 급식 (${md(sh.date)})`, items }); // 급식은 맨 위에
-      else out.push({ t: '앱 추천', items });
-    }
-  }
+  const sl = slotsFor(sh.date).find(s => s.id === sh.slot) || { sug: [] }, out = [];
+  if (sl.cafe && sl.sug.length) out.push({ t: `오늘 급식 (${md(sh.date)})`, items: sugItems(sl.sug) });
   myCombos().forEach(c => out.push({ t: '내 조합 · ' + c.n, items: c.items }));
   return out;
 }
+function recentQHtml(sh) {
+  const pend = new Set(sh.pend.map(it => it.f)), list = recentQ().map(foodById).filter(Boolean).slice(0, 10);
+  if (!list.length) return '';
+  return `<p class="quick-h">최근 검색</p><div class="rq">${list.map(f => `<button class="rq-chip ${pend.has(f.id) ? 'on' : ''}" data-act="f-pick" data-f="${f.id}">${ic(pend.has(f.id) ? 'check' : 'plus')}${esc(f.n.replace(/ \(.*\)$/, ''))}<em>${f.k}</em></button>`).join('')}</div>`;
+}
 function quickHtml(sh) {
   sh.quick = quickSets(sh);
-  if (!sh.quick.length && sh.slot !== 'd') return '';
-  return `<div class="quick"><p class="quick-h">한 번에 채우기</p>${sh.quick.map((qs, i) => { const t = sumItems(qs.items); return `<button class="qrow" data-act="f-quick" data-i="${i}">
+  const rq = recentQHtml(sh);
+  if (!sh.quick.length && !rq && sh.slot !== 'd') return `<p class="hint quick-tip">끼니에 음식을 담고 "조합 저장"을 누르면 여기서 한 번에 넣을 수 있어요.</p>`;
+  return `<div class="quick">${sh.quick.length || sh.slot === 'd' ? '<p class="quick-h">한 번에 채우기</p>' : ''}${sh.quick.map((qs, i) => { const t = sumItems(qs.items); return `<button class="qrow" data-act="f-quick" data-i="${i}">
       <span class="fr-n"><b>${esc(qs.t)}</b><small>${esc(qs.items.map(it => `${foodOf(it).n.replace(/ \(.*\)$/, '')}${it.q !== 1 ? ' ' + qtyText(it.q) : ''}`).join(' · '))}</small></span>
       <span class="fr-k"><b>${Math.round(t.k)}</b><small>kcal · ${Math.round(t.p)}g</small></span><span class="fr-add">${ic('plus')}</span></button>`; }).join('')}
-    ${sh.slot === 'd' ? `<button class="qrow qlink" data-act="f-dinners">${ic('food')}<span class="fr-n"><b>추천 저녁 메뉴에서 고르기</b></span></button>` : ''}</div><p class="quick-h">음식 하나씩</p>`;
+    ${sh.slot === 'd' ? `<button class="qrow qlink" data-act="f-dinners">${ic('food')}<span class="fr-n"><b>추천 저녁 메뉴에서 고르기</b></span></button>` : ''}
+    ${rq}</div>`;
 }
 function sheetList() {
   const sh = ui.sheet, raw = (sh.q || '').trim(), q = raw.replace(/\s+/g, '');
@@ -650,16 +650,24 @@ function sheetList() {
       head = `<button class="qrow qest" data-act="f-qest">${ic('plus')}<span class="fr-n"><b>"${esc(raw)}" 그대로 담기</b><small>${e ? `비슷한 음식 ${esc(e.n)} 기준 · 내 음식에 저장됨` : '칼로리를 몰라 직접 입력 칸을 엽니다'}</small></span>${e ? `<span class="fr-k"><b>${e.k}</b><small>kcal · ${e.p}g</small></span>` : ''}</button>`;
     }
   }
-  else if (sh.cat === '자주') { list = recentFoods(); if (!list.length) list = FOODS.filter(f => f.c === '기본'); }
+  else if (sh.cat === '자주') {
+    const fv = favs().map(foodById).filter(Boolean), fs = new Set(fv.map(f => f.id));
+    let rc = recentFoods(); if (!rc.length) rc = FOODS.filter(f => f.c === '기본');
+    list = fv.concat(rc.filter(f => !fs.has(f.id)));
+    sh.favN = fv.length;
+  }
   else if (sh.cat === '내 음식') list = myFoods();
   else list = FOODS.filter(f => f.c === sh.cat);
   const added = {}, pend = {};
   ((day(sh.date).food || {})[sh.slot] || []).forEach(it => { if (it.f) added[it.f] = it.q; });
   sh.pend.forEach((it, i) => { if (it.f) pend[it.f] = i; });
   if (!list.length) return head + `<p class="hint center">${q ? '검색 결과가 없습니다. 아래 "목록에 없는 음식"에 이름이나 재료를 넣으면 칼로리를 계산해 줍니다.' : sh.cat === '내 음식' ? '저장한 음식이 없습니다. 아래 직접 입력에서 "내 음식으로 저장"을 켜세요.' : '음식이 없습니다.'}</p>`;
-  return (!q && sh.cat === '자주' ? quickHtml(sh) : '') + head + list.slice(0, 300).map(f => {
+  const fav = new Set(favs()), favN = !q && sh.cat === '자주' ? sh.favN || 0 : -1;
+  const star = f => `<button class="fr-star ${fav.has(f.id) ? 'on' : ''}" data-act="f-fav" data-f="${f.id}" aria-pressed="${fav.has(f.id)}" aria-label="${esc(f.n)} 즐겨찾기">${ic('star')}</button>`;
+  return (!q && sh.cat === '자주' ? quickHtml(sh) + `<p class="quick-h">즐겨찾기</p>${favN ? '' : '<p class="hint fav-tip">음식 옆 ☆를 누르면 여기 맨 위에 고정됩니다.</p>'}` : '') + head + list.slice(0, 300).map((f, idx) => {
     const pi = pend[f.id], on = pi != null;
-    return `<div class="frow ${on ? 'on' : ''}">
+    const sep = favN >= 0 && idx === favN ? '<p class="quick-h">자주 먹는 음식</p>' : '';
+    return `${sep}<div class="frow ${on ? 'on' : ''}">${star(f)}
     <button class="frow-main" data-act="f-pick" data-f="${f.id}">
       <span class="fr-n"><b>${esc(f.n)}</b><small>${esc(f.u)}${added[f.id] ? ` · <em class="fr-in">이미 ${qtyText(added[f.id])} 기록</em>` : ''}${f.est ? ' · 자동 계산' : ''}</small></span>
       <span class="fr-k"><b>${f.k}</b><small>kcal · ${f.p}g</small></span>
@@ -673,14 +681,21 @@ const qStep = (i, q, n) => `<span class="fi-q pq"><button class="q-btn" data-act
 function pendBar() {
   const sh = ui.sheet, t = sumItems(sh.pend);
   if (!sh.pend.length) return '<p class="hint pend-empty">음식을 누르면 여기에 담깁니다. −/+로 0.5인분씩 조절하고 <b>완료</b>를 눌러야 끼니에 들어갑니다.</p>';
-  return `<div class="pend"><div class="pend-h"><b>담는 중 ${sh.pend.length}개</b><span>${Math.round(t.k).toLocaleString()}kcal · ${Math.round(t.p)}g</span></div>
-    <ul class="fitems">${sh.pend.map((it, i) => { const f = foodOf(it); return `<li><span class="fi-n"><b>${esc(f.n)}</b><small>${esc(f.u)} · ${Math.round(f.k * it.q)}kcal</small></span>${qStep(i, it.q, f.n)}</li>`; }).join('')}</ul></div>`;
+  return `<div class="pend"><div class="pend-h"><b>담는 중 ${sh.pend.length}개</b>${sh.pend.length >= 2 ? `<button class="pend-combo" data-act="f-pend-combo">${ic('copy')}조합 저장</button>` : ''}<span>${Math.round(t.k).toLocaleString()}kcal · ${Math.round(t.p)}g</span></div>
+    <ul class="fitems">${sh.pend.map((it, i) => { const f = foodOf(it); return `<li class="${sh.flash === i ? 'just' : ''}"><span class="fi-n"><b>${esc(f.n)}</b><small>${esc(f.u)} · ${Math.round(f.k * it.q)}kcal</small></span>${qStep(i, it.q, f.n)}</li>`; }).join('')}</ul></div>`;
 }
 const commitLabel = () => { const p = ui.sheet.pend, t = sumItems(p); return `${ic('check')}완료${p.length ? ` · ${p.length}개 ${Math.round(t.k).toLocaleString()}kcal 넣기` : ''}`; };
 function refreshSheet() {
   const box = document.getElementById('fList'), st = box ? box.scrollTop : 0;
   if (box) { box.innerHTML = sheetList(); box.scrollTop = st; }
-  const pb = document.getElementById('fPend'); if (pb) pb.innerHTML = pendBar();
+  const pb = document.getElementById('fPend');
+  if (pb) {
+    pb.innerHTML = pendBar();
+    // 방금 담은 음식이 담는 중 목록에서 보이게
+    const li = isNum(ui.sheet.flash) && pb.querySelector('li.just');
+    if (li) pb.scrollTop = Math.max(0, li.offsetTop - pb.offsetTop - pb.clientHeight + li.offsetHeight + 8);
+    ui.sheet.flash = null;
+  }
   const btn = document.getElementById('fCommit'); if (btn) btn.innerHTML = commitLabel();
 }
 
@@ -810,9 +825,10 @@ function renderSheet() {
   </div>`;
   renderEst();
 }
-function clearSearch() {
+// focus=false: 음식을 담은 뒤에는 자판을 내려서 담은 음식의 −/+를 바로 누를 수 있게
+function clearSearch(focus = true) {
   ui.sheet.q = '';
-  const el = document.getElementById('fSearch'); if (el) { el.value = ''; el.focus(); }
+  const el = document.getElementById('fSearch'); if (el) { el.value = ''; if (focus) el.focus(); else el.blur(); }
   document.querySelectorAll('.cats button').forEach(btn => btn.classList.toggle('on', btn.dataset.c === ui.sheet.cat));
 }
 function openSheet(s) { ui.sheet = s; document.body.classList.add('lock'); renderSheet(); }
@@ -921,10 +937,19 @@ document.addEventListener('click', e => {
       document.querySelectorAll('.cats button').forEach(btn => btn.classList.toggle('on', btn.dataset.c === ui.sheet.cat));
       return refreshSheet();
     }
+    case 'f-fav': {
+      const f = b.dataset.f, l = favs(), i = l.indexOf(f);
+      if (i >= 0) l.splice(i, 1); else l.push(f);
+      save();
+      return refreshSheet();
+    }
     case 'f-pick': { // 담기만 하고, 완료를 눌러야 끼니에 들어감
       const p = ui.sheet.pend, f = b.dataset.f, ex = p.find(it => it.f === f);
+      if (ui.sheet.q) { pushRecentQ(f); save(); }
       if (ex) ex.q = r1(ex.q + 0.5); else p.push({ f, q: 1 });
-      if (ui.sheet.q) clearSearch(); // 검색해서 담았으면 검색어를 지워 다음 음식을 바로 찾게
+      ui.sheet.flash = ex ? p.indexOf(ex) : p.length - 1;
+      if (ui.sheet.q) clearSearch(false); // 검색어는 지우되 자판은 내림 (다음 음식은 검색창을 다시 누르면 됨)
+      else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       return refreshSheet();
     }
     case 'f-quick': {
@@ -939,8 +964,18 @@ document.addEventListener('click', e => {
       if (!e) { ui.sheet.custom = true; renderSheet(); const el = document.getElementById('cuN'); if (el) { el.value = n; el.focus(); renderEst(); } return; }
       const id = 'my' + Date.now().toString(36);
       myFoods().push({ id, n, u: e.u, k: e.k, p: e.p, c: '내 음식', s: 0.5, mine: true, a: '', est: 'name' });
-      ui.sheet.pend.push({ f: id, q: 1 }); save();
-      clearSearch(); toast(`${n} ${e.k}kcal 담음 (${e.n} 기준)`);
+      ui.sheet.pend.push({ f: id, q: 1 }); pushRecentQ(id); save();
+      ui.sheet.flash = ui.sheet.pend.length - 1;
+      clearSearch(false); toast(`${n} ${e.k}kcal 담음 (${e.n} 기준)`);
+      return refreshSheet();
+    }
+    case 'f-pend-combo': {
+      const items = ui.sheet.pend.map(it => Object.assign({}, it));
+      if (!items.length) return;
+      const n = (prompt('조합 이름을 정해 주세요', items.map(it => foodOf(it).n.replace(/ \(.*\)$/, '')).slice(0, 3).join('+')) || '').trim();
+      if (!n) return;
+      myCombos().push({ id: 'cb' + Date.now().toString(36), n, items }); save();
+      toast(`"${n}" 조합을 저장했어요 · 다음부터 한 번에 채우기에 나와요`);
       return refreshSheet();
     }
     case 'f-pq': {

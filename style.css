@@ -940,3 +940,24 @@ select option, select optgroup { background-color: var(--surface); color: var(--
 .cc-g { display: flex; gap: 3px; }
 .cc-g i { font-style: normal; font-size: 11px; font-weight: 800; width: 16px; text-align: center; }
 .cc-g .g-none { color: var(--dim); }
+
+/* 담는 중: 빠르게 여러 번 눌러도 확대(더블탭 줌)되지 않게 · −/+ 크게 · 방금 담은 음식 강조 */
+button, .q-btn, .chipbtn { touch-action: manipulation; }
+.pend .q-btn { width: 38px; height: 38px; border-radius: 11px; }
+.pend .q-btn .ic { width: 16px; height: 16px; }
+.pend .fitems li.just { animation: pendFlash 1.2s ease-out; border-radius: 10px; }
+@keyframes pendFlash { 0% { background: color-mix(in srgb, var(--accent) 22%, transparent); } 100% { background: transparent; } }
+
+/* 즐겨찾기 별표 · 최근 검색 칩 · 담는 중 조합 저장 */
+.fr-star { flex: none; width: 34px; height: 40px; margin-left: -6px; border: 0; background: transparent; color: var(--dim); display: grid; place-items: center; }
+.fr-star .ic { width: 19px; height: 19px; }
+.fr-star.on { color: #f5b400; }
+.fr-star.on .ic { fill: currentColor; }
+.rq { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
+.rq-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--ink); font-size: 13.5px; }
+.rq-chip .ic { width: 14px; height: 14px; }
+.rq-chip em { font-style: normal; font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.rq-chip.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.fav-tip, .quick-tip { margin: 2px 0 8px; }
+.pend-combo { margin-left: 8px; margin-right: auto; display: inline-flex; align-items: center; gap: 4px; border: 0; background: var(--surface-2); color: var(--ink-2); border-radius: 8px; padding: 4px 8px; font-size: 12px; font-weight: 600; }
+.pend-combo .ic { width: 13px; height: 13px; }
