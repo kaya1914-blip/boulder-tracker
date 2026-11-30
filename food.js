@@ -674,13 +674,20 @@ function pendBar() {
   const sh = ui.sheet, t = sumItems(sh.pend);
   if (!sh.pend.length) return '<p class="hint pend-empty">음식을 누르면 여기에 담깁니다. −/+로 0.5인분씩 조절하고 <b>완료</b>를 눌러야 끼니에 들어갑니다.</p>';
   return `<div class="pend"><div class="pend-h"><b>담는 중 ${sh.pend.length}개</b><span>${Math.round(t.k).toLocaleString()}kcal · ${Math.round(t.p)}g</span></div>
-    <ul class="fitems">${sh.pend.map((it, i) => { const f = foodOf(it); return `<li><span class="fi-n"><b>${esc(f.n)}</b><small>${esc(f.u)} · ${Math.round(f.k * it.q)}kcal</small></span>${qStep(i, it.q, f.n)}</li>`; }).join('')}</ul></div>`;
+    <ul class="fitems">${sh.pend.map((it, i) => { const f = foodOf(it); return `<li class="${sh.flash === i ? 'just' : ''}"><span class="fi-n"><b>${esc(f.n)}</b><small>${esc(f.u)} · ${Math.round(f.k * it.q)}kcal</small></span>${qStep(i, it.q, f.n)}</li>`; }).join('')}</ul></div>`;
 }
 const commitLabel = () => { const p = ui.sheet.pend, t = sumItems(p); return `${ic('check')}완료${p.length ? ` · ${p.length}개 ${Math.round(t.k).toLocaleString()}kcal 넣기` : ''}`; };
 function refreshSheet() {
   const box = document.getElementById('fList'), st = box ? box.scrollTop : 0;
   if (box) { box.innerHTML = sheetList(); box.scrollTop = st; }
-  const pb = document.getElementById('fPend'); if (pb) pb.innerHTML = pendBar();
+  const pb = document.getElementById('fPend');
+  if (pb) {
+    pb.innerHTML = pendBar();
+    // 방금 담은 음식이 담는 중 목록에서 보이게
+    const li = isNum(ui.sheet.flash) && pb.querySelector('li.just');
+    if (li) pb.scrollTop = Math.max(0, li.offsetTop - pb.offsetTop - pb.clientHeight + li.offsetHeight + 8);
+    ui.sheet.flash = null;
+  }
   const btn = document.getElementById('fCommit'); if (btn) btn.innerHTML = commitLabel();
 }
 
@@ -810,9 +817,10 @@ function renderSheet() {
   </div>`;
   renderEst();
 }
-function clearSearch() {
+// focus=false: 음식을 담은 뒤에는 자판을 내려서 담은 음식의 −/+를 바로 누를 수 있게
+function clearSearch(focus = true) {
   ui.sheet.q = '';
-  const el = document.getElementById('fSearch'); if (el) { el.value = ''; el.focus(); }
+  const el = document.getElementById('fSearch'); if (el) { el.value = ''; if (focus) el.focus(); else el.blur(); }
   document.querySelectorAll('.cats button').forEach(btn => btn.classList.toggle('on', btn.dataset.c === ui.sheet.cat));
 }
 function openSheet(s) { ui.sheet = s; document.body.classList.add('lock'); renderSheet(); }
@@ -924,7 +932,9 @@ document.addEventListener('click', e => {
     case 'f-pick': { // 담기만 하고, 완료를 눌러야 끼니에 들어감
       const p = ui.sheet.pend, f = b.dataset.f, ex = p.find(it => it.f === f);
       if (ex) ex.q = r1(ex.q + 0.5); else p.push({ f, q: 1 });
-      if (ui.sheet.q) clearSearch(); // 검색해서 담았으면 검색어를 지워 다음 음식을 바로 찾게
+      ui.sheet.flash = ex ? p.indexOf(ex) : p.length - 1;
+      if (ui.sheet.q) clearSearch(false); // 검색어는 지우되 자판은 내림 (다음 음식은 검색창을 다시 누르면 됨)
+      else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       return refreshSheet();
     }
     case 'f-quick': {
@@ -940,7 +950,8 @@ document.addEventListener('click', e => {
       const id = 'my' + Date.now().toString(36);
       myFoods().push({ id, n, u: e.u, k: e.k, p: e.p, c: '내 음식', s: 0.5, mine: true, a: '', est: 'name' });
       ui.sheet.pend.push({ f: id, q: 1 }); save();
-      clearSearch(); toast(`${n} ${e.k}kcal 담음 (${e.n} 기준)`);
+      ui.sheet.flash = ui.sheet.pend.length - 1;
+      clearSearch(false); toast(`${n} ${e.k}kcal 담음 (${e.n} 기준)`);
       return refreshSheet();
     }
     case 'f-pq': {
