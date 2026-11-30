@@ -391,7 +391,9 @@
     // 간식 허용: 하루 200kcal 안은 OK, 주 1회 암장 날 자유 간식, 쉬는 날 큰 간식은 경고
     scene({ '2026-11-09': { session: 'volume', food: { b: [{ f: 'egg', q: 2 }], o: [{ f: 'cake', q: 1 }] } }, '2026-11-10': { session: 'rest', food: { b: [{ f: 'egg', q: 2 }], o: [{ f: 'icecream', q: 1 }] } }, '2026-11-11': { session: 'limit', food: { b: [{ f: 'egg', q: 2 }], o: [{ f: 'cake', q: 1 }] } } });
     const s9 = dayCoach('2026-11-09').L, s10 = dayCoach('2026-11-10').L, s11 = dayCoach('2026-11-11').L;
-    check('간식: 암장 날 자유 간식 주 1회 · 하루 200kcal 안 OK · 두 번째는 경고', s9.some(x => x.lv === 'ok' && /자유 간식/.test(x.t)) && s10.some(x => x.lv === 'ok' && /하루 허용/.test(x.t)) && s11.some(x => x.lv === 'warn' && /단 것/.test(x.t)) && s11.some(x => /이미 씀/.test(x.t)), JSON.stringify([s9, s10, s11].map(l => l.map(x => x.lv + ':' + x.t.slice(0, 14)))));
+    check('간식: 자유 간식 주 1회(아무 요일) · 하루 200kcal 안 OK · 두 번째는 경고', s9.some(x => x.lv === 'ok' && /자유 간식/.test(x.t)) && s10.some(x => x.lv === 'ok' && /하루 허용/.test(x.t)) && s11.some(x => x.lv === 'warn' && /단 것/.test(x.t)) && s11.some(x => /이미 씀/.test(x.t)), JSON.stringify([s9, s10, s11].map(l => l.map(x => x.lv + ':' + x.t.slice(0, 14)))));
+    scene({ '2026-11-14': { session: 'rest', food: { b: [{ f: 'egg', q: 2 }], d: [{ f: 'cake', q: 1 }, { f: 'beer', q: 1 }] } } });
+    check('간식: 토요일 쉬는 날 집들이도 주 1회 자유 간식으로 인정', dayCoach('2026-11-14').L.some(x => x.lv === 'ok' && /자유 간식/.test(x.t)));
     scene({ '2026-11-10': { session: 'rest', food: big } }, { coachTone: 'soft' });
     check('식단 코치 순하게: 튀김·단 것은 참고로만', dayCoach('2026-11-10').L.filter(x => /튀김|단 것/.test(x.t)).every(x => x.lv === 'info'));
   }
