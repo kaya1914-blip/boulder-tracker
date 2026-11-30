@@ -398,6 +398,18 @@
     check('식단 코치 순하게: 튀김·단 것은 참고로만', dayCoach('2026-11-10').L.filter(x => /튀김|단 것/.test(x.t)).every(x => x.lv === 'info'));
   }
 
+  // 담기 화면: 한 번에 채우기는 급식·내 조합만 (어제 그대로·앱 추천 없음) · 즐겨찾기가 맨 위 · 최근 검색
+  {
+    scene({ '2026-11-15': { food: { b: [{ f: 'juice', q: 1 }, { f: 'egg', q: 2 }] } } });
+    state.combos = [{ id: 'cb1', n: '아침 기본', items: [{ f: 'juice', q: 1 }, { f: 'egg', q: 2 }] }];
+    const sh = { date: '2026-11-16', slot: 'b', pend: [], cat: '자주', q: '' };
+    const qs = quickSets(sh).map(x => x.t);
+    check('한 번에 채우기: 내 조합만 · 어제 그대로·앱 추천 없음', qs.length === 1 && /내 조합/.test(qs[0]), JSON.stringify(qs));
+    state.favs = ['banana']; state.recentQ = ['greekyogurt'];
+    ui.sheet = sh; const html = sheetList(); ui.sheet = null;
+    check('음식 하나씩: 즐겨찾기 음식이 맨 위 · 최근 검색 칩', html.indexOf('data-f="banana"') > -1 && html.indexOf('fr-star on') > -1 && html.indexOf('data-act="f-pick" data-f="banana"') < html.indexOf('data-act="f-pick" data-f="juice"') && /rq-chip[^>]*data-f="greekyogurt"/.test(html));
+  }
+
   const bad = res.filter(x => !x.ok).length;
   document.getElementById('sum').textContent = `${res.length - bad} / ${res.length} 통과`;
   document.getElementById('out').innerHTML = res.map(x => `<li class="${x.ok ? 'ok' : 'bad'}">${x.name}${x.got != null ? ` <small>(${esc(x.got)})</small>` : ''}</li>`).join('');
