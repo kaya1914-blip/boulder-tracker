@@ -27,6 +27,25 @@ function board() {
   const id = state.timer.board;
   return PLAN.boards[id] || PLAN.boards.bm1000;
 }
+// 행보드 배치도: 홀드마다 깊이(mm)나 각도를 적고, sel(그립 이름 목록)에 든 홀드를 강조합니다. 점선 = 사용자 실측값.
+function boardSvg(bd, sel, cls) {
+  if (!bd || !bd.holds) return '';
+  const [W, H] = bd.vb, on = new Set(sel || []);
+  const wood = bd.shape === 'pill' ? `<rect class="bd-wood" x="0" y="0" width="${W}" height="${H}" rx="100" ry="110"/>` : `<rect class="bd-wood" x="0" y="0" width="${W}" height="${H}" rx="16"/>`;
+  const holds = bd.holds.map(h => h.r.map(([x, y, w, hh]) => {
+    const lab = h.deg ? h.deg + '°' : isNum(h.mm) ? String(h.mm) : (h.label || '');
+    const fs = Math.round(Math.min(24, hh * 0.6, w * (lab.length > 2 ? 0.32 : 0.45)));
+    return `<g class="bd-h${on.has(h.n) ? ' on' : ''}${h.src === 'user' ? ' est' : ''}${h.top ? ' top' : ''}"><rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${h.top ? 6 : Math.min(w, hh) / 2}"/>${lab ? `<text x="${x + w / 2}" y="${y + hh / 2}" font-size="${fs}" text-anchor="middle" dominant-baseline="central">${lab}</text>` : ''}</g>`;
+  }).join('')).join('');
+  const label = `${bd.name} 홀드 배치${on.size ? ' · ' + [...on].join(', ') : ''}`;
+  return `<svg class="bd-svg${cls ? ' ' + cls : ''}" viewBox="-4 -4 ${W + 8} ${H + 8}" role="img" aria-label="${esc(label)}">${wood}${holds}</svg>`;
+}
+// 세트별 그립을 "1~3세트 · 그립" 묶음으로
+function gripGroups(grips) {
+  const out = [];
+  grips.forEach((g, i) => { const last = out[out.length - 1]; if (last && last.g === g && last.to === i) last.to = i + 1; else out.push({ g, from: i + 1, to: i + 1 }); });
+  return out.map(x => `<li><span>${x.from === x.to ? x.from : x.from + '~' + x.to}세트</span>${esc(x.g)}</li>`).join('');
+}
 function hangTodayCfg(date, sets) {
   const h = hangFor(date), lvl = isNum(h.lvl) ? h.lvl : 0;
   const c = { kind: 'hang', title: '행보드 · 오늘 권장', prep: 10, work: tier().hangSeconds[lvl], rest: 0, reps: 1, sets: sets || tier().hangSets || 5, setRest: tier().hangRest || 150, load: h.skip ? '' : h.short, grips: [] };
@@ -296,6 +315,8 @@ function beginPhase(at) {
   setText('rRep', single ? '' : `${p.rep}/${c.reps}`);
   const grip = c.kind === 'tempo' ? ([p.part, p.side].filter(Boolean).join(' · ') || c.title || '') : c.kind === 'hang' ? [c.grips[(p.t === 'setrest' ? p.set : p.set - 1)] || '', c.load].filter(Boolean).join(' · ') : (c.title || '');
   setText('rGrip', c.chainRest ? '다음 · ' + c.next : p.t === 'setrest' && c.kind === 'hang' ? '다음 세트 · ' + grip : grip);
+  const rb = c.kind === 'hang' && document.getElementById('rBoard');
+  if (rb) { const g = c.grips[(p.t === 'setrest' ? p.set : p.set - 1)] || ''; if (rb.dataset.g !== g) { rb.dataset.g = g; rb.innerHTML = boardSvg(board(), [g]); } }
   const nx = RUN.phases[RUN.i + 1];
   setText('rNext', c.chainRest ? (c.nextD || '') : nx ? `다음 · ${phaseName(nx, c)[1]} ${durText(nx.d)}` : single ? '' : '마지막');
   document.getElementById('rPlus').hidden = p.t === 'work' || p.t === 'prep';
@@ -418,6 +439,7 @@ function buildRunner() {
       <div class="r-center"><div class="r-phase" id="rPhase"></div><div class="r-num" id="rNum" role="timer" aria-live="off"></div><div class="r-sub" id="rSub"></div></div>
     </div>
     <div class="r-grip" id="rGrip"></div>
+    ${c.kind === 'hang' && board().holds ? '<div class="r-board" id="rBoard"></div>' : ''}
     ${c.kind === 'tempo' ? `<div class="r-tempo" id="rTempo">${c.tempo.map(([l, d], k) => `<i data-k="${k}">${esc(l)} ${d}초</i>`).join('')}</div>` : ''}
     <div class="r-next" id="rNext"></div>
     <div class="r-ctrl">
@@ -565,6 +587,9 @@ function viewTimer() {
     body = `${h.skip ? `<p class="warn">${ic('alert')}${h.skip}. 그래도 쓰려면 강도를 낮게 잡으세요.</p>` : ''}
       ${liveFlags(todayStr()).fingerWeek >= 2 ? `<p class="warn">${ic('finger')}이번 주 손가락 통증(${lvName(liveFlags(todayStr()).fingerWeek)}) 기록이 있습니다. 행보드는 쉬는 걸 권합니다.</p>` : liveFlags(todayStr()).fingerWeek === 1 ? `<p class="warn">${ic('finger')}이번 주 손가락 통증(조금) 기록이 있습니다. 행보드는 한 단계 낮춰서, 아프면 바로 멈추세요.</p>` : ''}
       <div class="seg board" role="group" aria-label="행보드 종류">${Object.entries(PLAN.boards).map(([id, b]) => `<button class="${board() === b ? 'on' : ''}" data-act="t-board" data-v="${id}">${b.short}</button>`).join('')}</div>
+      ${board().holds ? `<section class="card bd-card">${boardSvg(board(), c.grips)}
+        <ul class="plain bd-list">${gripGroups(c.grips)}</ul>
+        <p class="hint">숫자는 깊이(mm)·각도. 실선은 비스트메이커 공식 앱 값, 점선은 공식 값이 없어 사용자 실측값(±1~2mm)입니다.</p></section>` : ''}
       ${presetCards([today, ...PLAN.hangPresets.slice(1)], t.hangPreset, 't-preset')}
       <section class="card">
         <div class="card-h"><h2>설정</h2><span class="muted">총 ${mmss(tot)} · 매달리기 ${hangT}초</span></div>

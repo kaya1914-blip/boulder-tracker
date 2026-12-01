@@ -961,3 +961,19 @@ button, .q-btn, .chipbtn { touch-action: manipulation; }
 .fav-tip, .quick-tip { margin: 2px 0 8px; }
 .pend-combo { margin-left: 8px; margin-right: auto; display: inline-flex; align-items: center; gap: 4px; border: 0; background: var(--surface-2); color: var(--ink-2); border-radius: 8px; padding: 4px 8px; font-size: 12px; font-weight: 600; }
 .pend-combo .ic { width: 13px; height: 13px; }
+
+/* 행보드 배치도 */
+.bd-svg { display: block; width: 100%; height: auto; margin: 4px 0 8px; }
+.bd-wood { fill: var(--surface-3); }
+.bd-h rect { fill: var(--surface); stroke: var(--line-2); stroke-width: 2; }
+.bd-h.top rect { fill: var(--surface-2); }
+.bd-h.est rect { stroke-dasharray: 7 5; }
+.bd-h text { fill: var(--muted); font-family: var(--num); font-weight: 700; }
+.bd-h.on rect { fill: var(--accent); stroke: var(--accent); stroke-dasharray: none; }
+.bd-h.on text { fill: var(--accent-ink); }
+.bd-card .bd-list li span { min-width: 4.5em; }
+.bd-bench { margin-top: 10px; }
+.r-board { width: min(320px, 86vw); margin: 2px auto 0; }
+.r-board .bd-svg { margin: 0; }
+.r-board .bd-h.on rect { fill: var(--lime); stroke: var(--lime); }
+.r-board .bd-h.on text { fill: #111; }

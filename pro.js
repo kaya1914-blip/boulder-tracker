@@ -249,14 +249,17 @@ function benchView() {
     const load = t.bw + t.hang, m2 = (load / (t.bw - 2)) * 100, v2 = interpV(PLAN.bench.hang, m2);
     whatIf = `<li><span>체중 -2kg이면</span>같은 힘으로 행보드 ${m2.toFixed(0)}% → ${vTxt(v2)} (지금 ${vTxt(b.vh)})</li>`;
   }
+  const bd = benchBoard();
   return `<section class="card">
       <div class="card-h"><h2>${ic('finger')}측정하기</h2><span class="muted">4~8주마다</span></div>
+      <div class="seg board" role="group" aria-label="측정 행보드">${Object.entries(PLAN.boards).map(([id, x]) => `<button class="${bd === x ? 'on' : ''}" data-act="bn-board" data-v="${id}">${x.short}</button>`).join('')}</div>
+      ${bd.holds ? boardSvg(bd, [bd.bench.hold], 'bd-bench') : ''}
       <p class="hint">충분히 워밍업한 뒤 측정하세요. 손가락·팔꿈치 통증이 있으면 하지 마세요.<br>
-      <b>행보드</b>: <b>비스트메이커 1000 · 4손가락 엣지 20mm</b>, 양손 하프크림프, 10초 버틸 수 있는 최대 추가 무게(보조 도르래를 쓰면 마이너스). 매번 같은 홀드·같은 그립으로 재야 기록끼리 비교됩니다. <b>풀업</b>: 1회 최대 추가 무게, 모르면 맨몸 최대 횟수만.</p>
+      <b>행보드</b>: <b>${bd.name} · ${esc(bd.bench.hold)}</b>, 양손 하프크림프, 10초 버틸 수 있는 최대 추가 무게(보조 도르래를 쓰면 마이너스). 매번 같은 홀드·같은 그립으로 재야 기록끼리 비교됩니다. ${esc(bd.bench.note)} <b>풀업</b>: 1회 최대 추가 무게, 모르면 맨몸 최대 횟수만.</p>
       <div class="fields2">
         <label class="field"><span>날짜</span><input type="date" id="bnD" value="${todayStr()}"></label>
         <label class="field"><span>체중 (kg)</span><input type="number" inputmode="decimal" id="bnW" value="${isNum(wNow) ? Math.round(wNow * 10) / 10 : ''}"></label>
-        <label class="field"><span>BM1000 20mm 추가 무게 (kg)</span><input type="number" inputmode="decimal" id="bnH" placeholder="예: 10 / 보조 -5"></label>
+        <label class="field"><span>${bd.bench.short} 추가 무게 (kg)</span><input type="number" inputmode="decimal" id="bnH" placeholder="예: 10 / 보조 -5"></label>
         <label class="field"><span>풀업 1회 추가 무게 (kg)</span><input type="number" inputmode="decimal" id="bnP" placeholder="예: 20"></label>
         <label class="field"><span>또는 맨몸 풀업 최대 횟수</span><input type="number" inputmode="numeric" id="bnR" placeholder="예: 12"></label>
         <label class="field"><span>양팔 벌린 길이 (cm)</span><input type="number" inputmode="decimal" id="bnS" value="${t && isNum(t.span) ? t.span : ''}" placeholder="윙스팬, 선택"></label>
@@ -268,7 +271,7 @@ function benchView() {
         ${bar('손가락 힘', b.vh, 'h')}${bar('당기는 힘', b.vp, 'p')}${bar('힘 종합', b.v, 'v')}${bar('완등 실력', sl.v >= 0 ? sl.v : null, 's')}
       </div>
       <ul class="plain">
-        ${isNum(b.hangPct) ? `<li><span>BM1000 20mm</span>체중의 <b>${b.hangPct.toFixed(0)}%</b>${delta(b.hangPct, pb && pb.hangPct)} (${(t.bw + t.hang).toFixed(1)}kg) → 힘 기준 ${vTxt(b.vh)}</li>` : ''}
+        ${isNum(b.hangPct) ? `<li><span>${benchShort(t.board)}</span>체중의 <b>${b.hangPct.toFixed(0)}%</b>${delta(b.hangPct, pb && pb.hangPct)} (${(t.bw + t.hang).toFixed(1)}kg) → 힘 기준 ${vTxt(b.vh)}</li>` : ''}
         ${isNum(b.pullPct) ? `<li><span>풀업</span>체중의 <b>${b.pullPct.toFixed(0)}%</b>${delta(b.pullPct, pb && pb.pullPct)}${isNum(t.pull) ? '' : ' (횟수로 추정)'} → 힘 기준 ${vTxt(b.vp)}</li>` : ''}
         <li><span>완등</span>${sl.v >= 0 ? `V${sl.v}` : '—'} ${isNum(sl.outdoor) ? `(자연 바위 최근 180일 최고 ${vTxt(sl.outdoor)})` : '(설정한 레벨 · 자연 바위 기록을 넣으면 반영)'}</li>
         ${isNum(state.settings.bodyFat) || isNum(state.settings.smm) ? `<li><span>인바디</span>${isNum(state.settings.bodyFat) ? `체지방률 ${state.settings.bodyFat}% · 제지방량 ${(t.bw * (1 - state.settings.bodyFat / 100)).toFixed(1)}kg` : ''}${isNum(state.settings.smm) ? ` · 골격근량 ${state.settings.smm}kg` : ''}${isNum(state.settings.bodyFat) && isNum(t.hang) ? `<br>체지방만 2kg 줄이면 행보드 ${((t.bw + t.hang) / (t.bw - 2) * 100).toFixed(0)}% (근육은 그대로일 때)` : ''}</li>` : ''}
@@ -296,7 +299,7 @@ function reportExtra(mon) {
   const t = tests().filter(x => x.date <= sun).sort((a, b) => b.date.localeCompare(a.date))[0], b = benchOf(t);
   if (b) {
     const dg = diagnose(b, sl.v);
-    L.push(`- 체력 측정(${t.date}, 체중 ${t.bw}kg): 행보드(비스트메이커 1000 4손가락 20mm, 하프크림프) 10초 ${isNum(b.hangPct) ? b.hangPct.toFixed(0) + '%BW → ' + vTxt(b.vh) : '-'} · 풀업 1RM ${isNum(b.pullPct) ? b.pullPct.toFixed(0) + '%BW → ' + vTxt(b.vp) : '-'} · 힘 종합 ${vTxt(b.v)} vs 완등 V${sl.v}${dg ? ' → ' + dg.t : ''}`);
+    L.push(`- 체력 측정(${t.date}, 체중 ${t.bw}kg): 행보드(${benchShort(t.board)}, 하프크림프) 10초 ${isNum(b.hangPct) ? b.hangPct.toFixed(0) + '%BW → ' + vTxt(b.vh) : '-'} · 풀업 1RM ${isNum(b.pullPct) ? b.pullPct.toFixed(0) + '%BW → ' + vTxt(b.vp) : '-'} · 힘 종합 ${vTxt(b.v)} vs 완등 V${sl.v}${dg ? ' → ' + dg.t : ''}`);
   }
   const os = overrideStats(sun);
   if (os.n) L.push(`- 최근 4주 추천과 다르게 한 날 ${os.n}일 (회복 권고 무시 ${os.risky}일, 그 뒤 통증 ${os.painAfter}회)`);
@@ -489,10 +492,11 @@ document.addEventListener('click', e => {
     case 'bn-add': {
       const bw = num('bnW');
       if (!isNum(bw) || bw < 25) { toast('체중을 넣어 주세요'); return; }
-      const t = { id: 't' + Date.now().toString(36), date: val('bnD') || todayStr(), board: 'bm1000-20', bw, hang: num('bnH'), pull: num('bnP'), reps: num('bnR'), span: num('bnS'), height: state.settings.heightCm };
+      const t = { id: 't' + Date.now().toString(36), date: val('bnD') || todayStr(), board: benchBoard().bench.id, bw, hang: num('bnH'), pull: num('bnP'), reps: num('bnR'), span: num('bnS'), height: state.settings.heightCm };
       if (!isNum(t.hang) && !isNum(t.pull) && !isNum(t.reps)) { toast('행보드나 풀업 중 하나는 넣어 주세요'); return; }
       tests().push(t); commit(); return toast('측정을 저장했어요');
     }
+    case 'bn-board': T().board = b.dataset.v; T().hang.grips = []; fixGrips(T().hang); commit(); return;
     case 'bn-del': if (confirm('이 측정을 지울까요?')) { state.tests = tests().filter(x => x.id !== b.dataset.id); commit(); } return;
     case 'share-backup': return shareBackup();
     case 'snap-restore': return snapRestore(b.dataset.k);
@@ -536,3 +540,6 @@ if (!window.BT_TEST) {
 }
 
 if (!window.BT_TEST) window.addEventListener('DOMContentLoaded', () => { askPersist().then(() => snapTake()).then(() => { if (ui.tab === 'settings') render(); }); });
+// 체력 측정 홀드: 타이머에서 고른 행보드를 따릅니다 (기준표는 20mm 엣지 기준).
+function benchBoard() { T(); return board(); }
+function benchShort(id) { const b = Object.values(PLAN.boards).find(x => x.bench && x.bench.id === id); return b ? b.bench.short : 'BM1000 20mm'; }
