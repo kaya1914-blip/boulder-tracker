@@ -240,12 +240,12 @@ function benchChart(ts) {
 }
 function benchView() {
   const ts = tests().slice().sort(byDateDesc);
-  const t = ts[0], b = benchOf(t), pb = ts[1] ? benchOf(ts[1]) : null, sl = sendLevel(), dg = diagnose(b, sl.v);
+  const t = ts[0], b = benchOf(t), pt = ts.slice(1).find(x => (x.board || 'bm1000-20') === (t && t.board || 'bm1000-20')), pb = pt ? benchOf(pt) : null, sl = sendLevel(), dg = diagnose(b, sl.v);
   const delta = (cur, prev) => { if (!isNum(cur) || !isNum(prev)) return ''; const d = Math.round(cur - prev); return d ? ` <em class="bm-d ${d > 0 ? 'pos' : 'neg'}">${d > 0 ? '+' : ''}${d}%p</em>` : ''; };
   const wNow = curWeight(todayStr());
   const bar = (label, v, cls) => `<div class="bm-row"><span>${label}</span><span class="bm-track">${Array.from({ length: 11 }, (_, i) => `<i style="left:${i * 10}%"></i>`).join('')}${isNum(v) ? `<b class="${cls}" style="left:${Math.max(0, Math.min(100, v * 10))}%">${vTxt(v)}</b>` : ''}</span></div>`;
   let whatIf = '';
-  if (b && isNum(t.hang) && t.bw > 30) {
+  if (b && b.hangGrade && isNum(t.hang) && t.bw > 30) {
     const load = t.bw + t.hang, m2 = (load / (t.bw - 2)) * 100, v2 = interpV(PLAN.bench.hang, m2);
     whatIf = `<li><span>체중 -2kg이면</span>같은 힘으로 행보드 ${m2.toFixed(0)}% → ${vTxt(v2)} (지금 ${vTxt(b.vh)})</li>`;
   }
@@ -271,7 +271,7 @@ function benchView() {
         ${bar('손가락 힘', b.vh, 'h')}${bar('당기는 힘', b.vp, 'p')}${bar('힘 종합', b.v, 'v')}${bar('완등 실력', sl.v >= 0 ? sl.v : null, 's')}
       </div>
       <ul class="plain">
-        ${isNum(b.hangPct) ? `<li><span>${benchShort(t.board)}</span>체중의 <b>${b.hangPct.toFixed(0)}%</b>${delta(b.hangPct, pb && pb.hangPct)} (${(t.bw + t.hang).toFixed(1)}kg) → 힘 기준 ${vTxt(b.vh)}</li>` : ''}
+        ${isNum(b.hangPct) ? `<li><span>${benchShort(t.board)}</span>체중의 <b>${b.hangPct.toFixed(0)}%</b>${delta(b.hangPct, pb && pb.hangPct)} (${(t.bw + t.hang).toFixed(1)}kg) → ${b.hangGrade ? '힘 기준 ' + vTxt(b.vh) : '20mm 기준표가 아니라 등급 추정 없음 · 지난 측정과 비교만'}</li>` : ''}
         ${isNum(b.pullPct) ? `<li><span>풀업</span>체중의 <b>${b.pullPct.toFixed(0)}%</b>${delta(b.pullPct, pb && pb.pullPct)}${isNum(t.pull) ? '' : ' (횟수로 추정)'} → 힘 기준 ${vTxt(b.vp)}</li>` : ''}
         <li><span>완등</span>${sl.v >= 0 ? `V${sl.v}` : '—'} ${isNum(sl.outdoor) ? `(자연 바위 최근 180일 최고 ${vTxt(sl.outdoor)})` : '(설정한 레벨 · 자연 바위 기록을 넣으면 반영)'}</li>
         ${isNum(state.settings.bodyFat) || isNum(state.settings.smm) ? `<li><span>인바디</span>${isNum(state.settings.bodyFat) ? `체지방률 ${state.settings.bodyFat}% · 제지방량 ${(t.bw * (1 - state.settings.bodyFat / 100)).toFixed(1)}kg` : ''}${isNum(state.settings.smm) ? ` · 골격근량 ${state.settings.smm}kg` : ''}${isNum(state.settings.bodyFat) && isNum(t.hang) ? `<br>체지방만 2kg 줄이면 행보드 ${((t.bw + t.hang) / (t.bw - 2) * 100).toFixed(0)}% (근육은 그대로일 때)` : ''}</li>` : ''}

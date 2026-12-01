@@ -162,11 +162,14 @@ function benchOf(t) {
   // 풀업: 추가무게 1회 최대가 있으면 그것, 없으면 맨몸 최대 횟수로 1회 최대 추정(Epley)
   const pull1 = isNum(t.pull) ? t.bw + t.pull : isNum(t.reps) && t.reps > 0 ? t.bw * (1 + t.reps / 30) : null;
   const pullPct = isNum(pull1) ? pull1 / t.bw * 100 : null;
-  const vh = interpV(PLAN.bench.hang, hangPct), vp = interpV(PLAN.bench.pull, pullPct);
+  // 기준표는 20mm 엣지 기준: 다른 깊이로 잰 행보드(예: BM2000 14mm)는 등급 추정에서 뺌
+  const bc = Object.values(PLAN.boards).find(x => x.bench && x.bench.id === t.board);
+  const hangGrade = !bc || bc.bench.grade !== false;
+  const vh = hangGrade ? interpV(PLAN.bench.hang, hangPct) : null, vp = interpV(PLAN.bench.pull, pullPct);
   const vs = [vh, vp].filter(isNum);
   const ht = isNum(t.height) ? t.height : state.settings.heightCm;
   return {
-    hangPct, pullPct, vh, vp, v: vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null,
+    hangPct, hangGrade, pullPct, vh, vp, v: vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null,
     bmi: isNum(ht) ? t.bw / (ht / 100) ** 2 : null,
     ape: isNum(t.span) && isNum(ht) ? t.span - ht : null,
   };
