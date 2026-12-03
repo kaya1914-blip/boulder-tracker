@@ -241,6 +241,8 @@ function benchChart(ts) {
 function benchView() {
   const ts = tests().slice().sort(byDateDesc);
   const t = ts[0], b = benchOf(t), pt = ts.slice(1).find(x => (x.board || 'bm1000-20') === (t && t.board || 'bm1000-20')), pb = pt ? benchOf(pt) : null, sl = sendLevel(), dg = diagnose(b, sl.v);
+  const pr = t && ts.slice(1).find(x => isNum(x.reps) && (x.place || 'bar') === (t.place || 'bar') && (x.afterHang !== false) === (t.afterHang !== false));
+  const rawDelta = (cur, prev, u) => { if (!isNum(cur) || !isNum(prev)) return ''; const d = cur - prev; return d ? ` <em class="bm-d ${d > 0 ? 'pos' : 'neg'}">${d > 0 ? '+' : ''}${d}${u}</em>` : ' <em class="bm-d">같음</em>'; };
   const delta = (cur, prev) => { if (!isNum(cur) || !isNum(prev)) return ''; const d = Math.round(cur - prev); return d ? ` <em class="bm-d ${d > 0 ? 'pos' : 'neg'}">${d > 0 ? '+' : ''}${d}%p</em>` : ''; };
   const wNow = curWeight(todayStr());
   const bar = (label, v, cls) => `<div class="bm-row"><span>${label}</span><span class="bm-track">${Array.from({ length: 11 }, (_, i) => `<i style="left:${i * 10}%"></i>`).join('')}${isNum(v) ? `<b class="${cls}" style="left:${Math.max(0, Math.min(100, v * 10))}%">${vTxt(v)}</b>` : ''}</span></div>`;
@@ -254,6 +256,7 @@ function benchView() {
       <div class="card-h"><h2>${ic('finger')}측정하기</h2><span class="muted">4~8주마다</span></div>
       <div class="seg board" role="group" aria-label="측정 행보드">${Object.entries(PLAN.boards).map(([id, x]) => `<button class="${bd === x ? 'on' : ''}" data-act="bn-board" data-v="${id}">${x.short}</button>`).join('')}</div>
       ${bd.holds ? boardSvg(bd, [bd.bench.hold], 'bd-bench') : ''}
+      ${benchGuide(bd)}
       <p class="hint">충분히 워밍업한 뒤 측정하세요. 손가락·팔꿈치 통증이 있으면 하지 마세요.<br>
       <b>행보드</b>: <b>${bd.name} · ${esc(bd.bench.hold)}</b>, 양손 하프크림프, 10초 버틸 수 있는 최대 추가 무게(보조 도르래를 쓰면 마이너스). 매번 같은 홀드·같은 그립으로 재야 기록끼리 비교됩니다. ${esc(bd.bench.note)} <b>풀업</b>: 1회 최대 추가 무게, 모르면 맨몸 최대 횟수만.</p>
       <div class="fields2">
@@ -262,8 +265,12 @@ function benchView() {
         <label class="field"><span>${bd.bench.short} 추가 무게 (kg)</span><input type="number" inputmode="decimal" id="bnH" placeholder="예: 10 / 보조 -5"></label>
         <label class="field"><span>풀업 1회 추가 무게 (kg)</span><input type="number" inputmode="decimal" id="bnP" placeholder="예: 20"></label>
         <label class="field"><span>또는 맨몸 풀업 최대 횟수</span><input type="number" inputmode="numeric" id="bnR" placeholder="예: 12"></label>
+        <label class="field"><span>행보드 맨몸 최대 시간 (초)</span><input type="number" inputmode="numeric" id="bnHs" placeholder="무게 없이 잴 때, 예: 12"></label>
+        <label class="field"><span>풀업 장소</span><select id="bnPl">${PULL_PLACES.map(([k, l]) => `<option value="${k}" ${(t && t.place || 'bar') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="field"><span>양팔 벌린 길이 (cm)</span><input type="number" inputmode="decimal" id="bnS" value="${t && isNum(t.span) ? t.span : ''}" placeholder="윙스팬, 선택"></label>
+        <label class="field"><span>메모</span><input type="text" id="bnM" placeholder="예: 컨디션 보통, 영상 있음"></label>
       </div>
+      <label class="check-row"><input type="checkbox" id="bnAf" ${!t || t.afterHang !== false ? 'checked' : ''}><span>풀업은 행보드 측정 뒤에 했음 (다음에도 같은 순서로)</span></label>
       <button class="btn primary wide" data-act="bn-add">${ic('check')}측정 저장</button>
     </section>
     ${b ? `<section class="card"><div class="card-h"><h2>내 수준 · ${md(t.date)} 측정</h2><span class="muted">체중 ${t.bw}kg</span></div>
@@ -272,6 +279,8 @@ function benchView() {
       </div>
       <ul class="plain">
         ${isNum(b.hangPct) ? `<li><span>${benchShort(t.board)}</span>체중의 <b>${b.hangPct.toFixed(0)}%</b>${delta(b.hangPct, pb && pb.hangPct)} (${(t.bw + t.hang).toFixed(1)}kg) → ${b.hangGrade ? '힘 기준 ' + vTxt(b.vh) : '20mm 기준표가 아니라 등급 추정 없음 · 지난 측정과 비교만'}</li>` : ''}
+        ${isNum(t.hangSec) ? `<li><span>맨몸 매달리기</span><b>${t.hangSec}초</b>${rawDelta(t.hangSec, pt && pt.hangSec, '초')} · ${benchShort(t.board)} (등급 추정 없음, 추세 비교용)</li>` : ''}
+        ${isNum(t.reps) ? `<li><span>풀업 최대</span><b>${t.reps}회</b>${rawDelta(t.reps, pr && pr.reps, '회')} · ${pullCond(t)}</li>` : ''}
         ${isNum(b.pullPct) ? `<li><span>풀업</span>체중의 <b>${b.pullPct.toFixed(0)}%</b>${delta(b.pullPct, pb && pb.pullPct)}${isNum(t.pull) ? '' : ' (횟수로 추정)'} → 힘 기준 ${vTxt(b.vp)}</li>` : ''}
         <li><span>완등</span>${sl.v >= 0 ? `V${sl.v}` : '—'} ${isNum(sl.outdoor) ? `(자연 바위 최근 180일 최고 ${vTxt(sl.outdoor)})` : '(설정한 레벨 · 자연 바위 기록을 넣으면 반영)'}</li>
         ${isNum(state.settings.bodyFat) || isNum(state.settings.smm) ? `<li><span>인바디</span>${isNum(state.settings.bodyFat) ? `체지방률 ${state.settings.bodyFat}% · 제지방량 ${(t.bw * (1 - state.settings.bodyFat / 100)).toFixed(1)}kg` : ''}${isNum(state.settings.smm) ? ` · 골격근량 ${state.settings.smm}kg` : ''}${isNum(state.settings.bodyFat) && isNum(t.hang) ? `<br>체지방만 2kg 줄이면 행보드 ${((t.bw + t.hang) / (t.bw - 2) * 100).toFixed(0)}% (근육은 그대로일 때)` : ''}</li>` : ''}
@@ -282,7 +291,7 @@ function benchView() {
       <p class="hint">등급 대응은 공개된 클라이머 근력 조사 경향을 단순화한 대략치입니다. 같은 힘이라도 기술·체형·스타일(슬랩·오버행)에 따라 2등급 이상 차이 날 수 있습니다.</p>
     </section>` : '<section class="card"><p class="hint">측정을 저장하면 체중 대비 손가락·당기는 힘으로 예상 등급을 계산하고, 실제 완등 등급과 비교해 힘과 기술 중 무엇이 부족한지 알려 줍니다.</p></section>'}
     ${benchChart(ts)}
-    ${ts.length ? `<section class="card"><div class="card-h"><h2>측정 기록</h2><span class="muted">${ts.length}회</span></div><div class="tbl"><table><thead><tr><th>날짜</th><th>체중</th><th>행보드</th><th>풀업</th><th>힘 기준</th><th></th></tr></thead><tbody>${ts.map(x => { const y = benchOf(x); return `<tr><td>${md(x.date)}</td><td>${x.bw}</td><td>${isNum(y.hangPct) ? y.hangPct.toFixed(0) + '%' : '—'}</td><td>${isNum(y.pullPct) ? y.pullPct.toFixed(0) + '%' : '—'}</td><td>${vTxt(y.v)}</td><td><button class="fr-del" data-act="bn-del" data-id="${x.id}" aria-label="삭제">${ic('close')}</button></td></tr>`; }).join('')}</tbody></table></div></section>` : ''}`;
+    ${ts.length ? `<section class="card"><div class="card-h"><h2>측정 기록</h2><span class="muted">${ts.length}회</span></div><div class="tbl"><table><thead><tr><th>날짜</th><th>체중</th><th>행보드</th><th>풀업</th><th>힘 기준</th><th></th></tr></thead><tbody>${ts.map(x => { const y = benchOf(x); return `<tr><td>${md(x.date)}</td><td>${x.bw}</td><td>${isNum(y.hangPct) ? y.hangPct.toFixed(0) + '%' : '—'}${isNum(x.hangSec) ? `<small>맨몸 ${x.hangSec}초</small>` : ''}</td><td>${isNum(y.pullPct) ? y.pullPct.toFixed(0) + '%' : '—'}${isNum(x.reps) ? `<small>${x.reps}회 · ${pullPlaceName(x.place)}</small>` : ''}</td><td>${vTxt(y.v)}</td><td><button class="fr-del" data-act="bn-del" data-id="${x.id}" aria-label="삭제">${ic('close')}</button></td></tr>`; }).join('')}</tbody></table></div></section>` : ''}`;
 }
 
 // 주간 리포트에 넣을 자연 바위·체력 요약
@@ -299,7 +308,7 @@ function reportExtra(mon) {
   const t = tests().filter(x => x.date <= sun).sort((a, b) => b.date.localeCompare(a.date))[0], b = benchOf(t);
   if (b) {
     const dg = diagnose(b, sl.v);
-    L.push(`- 체력 측정(${t.date}, 체중 ${t.bw}kg): 행보드(${benchShort(t.board)}, 하프크림프) 10초 ${isNum(b.hangPct) ? b.hangPct.toFixed(0) + '%BW → ' + vTxt(b.vh) : '-'} · 풀업 1RM ${isNum(b.pullPct) ? b.pullPct.toFixed(0) + '%BW → ' + vTxt(b.vp) : '-'} · 힘 종합 ${vTxt(b.v)} vs 완등 V${sl.v}${dg ? ' → ' + dg.t : ''}`);
+    L.push(`- 체력 측정(${t.date}, 체중 ${t.bw}kg): 행보드(${benchShort(t.board)}, 하프크림프) 10초 ${isNum(b.hangPct) ? b.hangPct.toFixed(0) + '%BW → ' + vTxt(b.vh) : '-'} · 풀업 1RM ${isNum(b.pullPct) ? b.pullPct.toFixed(0) + '%BW → ' + vTxt(b.vp) : '-'} · 힘 종합 ${vTxt(b.v)} vs 완등 V${sl.v}${dg ? ' → ' + dg.t : ''}${isNum(t.reps) ? ` · 풀업 맨몸 최대 ${t.reps}회(${pullCond(t)})` : ''}${isNum(t.hangSec) ? ` · 맨몸 매달리기 ${t.hangSec}초` : ''}${t.memo ? ` · 메모: ${t.memo}` : ''}`);
   }
   const os = overrideStats(sun);
   if (os.n) L.push(`- 최근 4주 추천과 다르게 한 날 ${os.n}일 (회복 권고 무시 ${os.risky}일, 그 뒤 통증 ${os.painAfter}회)`);
@@ -492,10 +501,11 @@ document.addEventListener('click', e => {
     case 'bn-add': {
       const bw = num('bnW');
       if (!isNum(bw) || bw < 25) { toast('체중을 넣어 주세요'); return; }
-      const t = { id: 't' + Date.now().toString(36), date: val('bnD') || todayStr(), board: benchBoard().bench.id, bw, hang: num('bnH'), pull: num('bnP'), reps: num('bnR'), span: num('bnS'), height: state.settings.heightCm };
-      if (!isNum(t.hang) && !isNum(t.pull) && !isNum(t.reps)) { toast('행보드나 풀업 중 하나는 넣어 주세요'); return; }
+      const t = { id: 't' + Date.now().toString(36), date: val('bnD') || todayStr(), board: benchBoard().bench.id, bw, hang: num('bnH'), pull: num('bnP'), reps: num('bnR'), hangSec: num('bnHs'), place: val('bnPl') || 'bar', afterHang: !!(document.getElementById('bnAf') || {}).checked, memo: (val('bnM') || '').trim(), span: num('bnS'), height: state.settings.heightCm };
+      if (!isNum(t.hang) && !isNum(t.pull) && !isNum(t.reps) && !isNum(t.hangSec)) { toast('행보드나 풀업 중 하나는 넣어 주세요'); return; }
       tests().push(t); commit(); return toast('측정을 저장했어요');
     }
+    case 'go-bench': ui.tab = 'record'; ui.recView = 'bench'; ui.picking = false; window.scrollTo(0, 0); return render();
     case 'bn-board': T().board = b.dataset.v; T().hang.grips = []; fixGrips(T().hang); commit(); return;
     case 'bn-del': if (confirm('이 측정을 지울까요?')) { state.tests = tests().filter(x => x.id !== b.dataset.id); commit(); } return;
     case 'share-backup': return shareBackup();
@@ -543,3 +553,20 @@ if (!window.BT_TEST) window.addEventListener('DOMContentLoaded', () => { askPers
 // 체력 측정 홀드: 타이머에서 고른 행보드를 따릅니다 (기준표는 20mm 엣지 기준).
 function benchBoard() { T(); return board(); }
 function benchShort(id) { const b = Object.values(PLAN.boards).find(x => x.bench && x.bench.id === id); return b ? b.bench.short : 'BM1000 20mm'; }
+const PULL_PLACES = [['bar', '철봉'], ['jug', '행보드 저그'], ['hold', '기타 홀드']];
+const pullPlaceName = k => (PULL_PLACES.find(([x]) => x === (k || 'bar')) || PULL_PLACES[0])[1];
+const pullCond = t => `${pullPlaceName(t.place)} · ${t.afterHang === false ? '행보드 전' : '행보드 뒤'}`;
+// 측정 방법과 결과 보는 법 (접어 둠)
+function benchGuide(bd) {
+  const row = r => { const pct = 100 * (1 + r / 30); return `<tr><td>${r}회</td><td>${pct.toFixed(0)}%</td><td>${vTxt(interpV(PLAN.bench.pull, pct))}</td></tr>`; };
+  return `<details class="bn-guide"><summary>${ic('info')}측정 방법 · 결과 보는 법</summary>
+    <ol class="bn-steps">
+      <li><b>순서</b>: 워밍업 15~20분 → 행보드 측정 → 5분 휴식 → 풀업 측정. 다음에도 <b>같은 순서·같은 장소</b>로 재야 비교됩니다.</li>
+      <li><b>행보드</b>: ${esc(bd.bench.hold)} · 하프크림프. 무게가 있으면 10초를 겨우 버티는 추가 무게, 없으면 맨몸으로 몇 초 버티는지(자세가 무너지면 끝).</li>
+      <li><b>풀업 최대 횟수</b>: 팔을 완전히 편 상태에서 시작 → 턱이 철봉·홀드 위 → 끝까지 펴며 내려오기. 반동이 필요하거나 아래에서 3초 넘게 쉬면 끝. 1세트만.</li>
+      <li><b>언제</b>: 4~8주마다, 회복 주간이 끝난 뒤 첫 근력 세션이 가장 좋습니다.</li>
+    </ol>
+    <div class="tbl"><table><thead><tr><th>풀업 최대</th><th>체중 대비</th><th>힘 기준</th></tr></thead><tbody>${[6, 8, 10, 12, 15].map(row).join('')}</tbody></table></div>
+    <p class="hint">횟수로 1회 최대 무게를 추정한 대략치입니다(체중 × (1 + 횟수 ÷ 30)). 횟수가 많을수록 높게 나오는 편이라 같은 조건의 지난 기록과 비교하는 데 쓰세요.</p>
+  </details>`;
+}

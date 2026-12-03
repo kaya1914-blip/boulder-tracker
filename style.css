@@ -977,3 +977,12 @@ button, .q-btn, .chipbtn { touch-action: manipulation; }
 .r-board .bd-svg { margin: 0; }
 .r-board .bd-h.on rect { fill: var(--lime); stroke: var(--lime); }
 .r-board .bd-h.on text { fill: #111; }
+
+/* 체력 측정: 안내 · 조건 */
+.bn-guide { margin: 6px 0 10px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface-2); }
+.bn-guide summary { cursor: pointer; font-weight: 700; display: flex; align-items: center; gap: 6px; list-style: none; }
+.bn-guide summary::-webkit-details-marker { display: none; }
+.bn-guide .bn-steps { margin: 10px 0 8px; padding-left: 18px; display: grid; gap: 6px; font-size: 14px; color: var(--ink-2); }
+.check-row { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 12px; font-size: 14px; color: var(--ink-2); }
+.check-row input { width: 18px; height: 18px; margin-top: 1px; accent-color: var(--accent); flex: none; }
+.tbl td small { display: block; color: var(--muted); font-size: 11px; }

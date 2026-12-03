@@ -3,7 +3,7 @@
 
 // ---------- 저장 ----------
 const KEY = 'bt.v1';
-const APP_VERSION = 'v57'; // 배포할 때 sw.js의 CACHE와 함께 올림
+const APP_VERSION = 'v58'; // 배포할 때 sw.js의 CACHE와 함께 올림
 function freshState() {
   return normalize({ v: 1, settings: {}, days: {}, weeks: {}, meta: {}, timer: {} });
 }
@@ -819,6 +819,7 @@ function sessionBlock(date) {
   if (sid === 'strength') extra.push(`<button class="chipbtn" data-act="pick" data-date="${date}" data-sid="homeC">${ic('swap')}암장 못 감 → 집 C</button>`);
   if (/^home/.test(sid)) extra.unshift(`<button class="chipbtn on" data-act="t-chain" data-date="${date}" data-i="0">${ic('play', 'fill')}이어서 하기 (운동 → 휴식 → 다음 운동 자동)</button>`);
   if (sid === 'homeC') extra.push(`<button class="chipbtn" data-act="pick" data-date="${date}" data-sid="strength">${ic('swap')}암장 근력으로 되돌리기</button>`);
+  if (sid === 'strength' || sid === 'homeC') extra.push(`<button class="chipbtn" data-act="go-bench">${ic('finger')}체력 측정 기록하기</button>`);
   if ((sid === 'strength' || sid === 'homeC') && w >= 3 && !cfg.recovery) {
     const on = !!(state.weeks[mon] && state.weeks[mon].hold);
     extra.push(`<button class="chipbtn ${on ? 'on' : ''}" data-act="hold" data-mon="${mon}" aria-pressed="${on}">${ic('finger')}버거움 → 지난주 강도 유지</button>`);
