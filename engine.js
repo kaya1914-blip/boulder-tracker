@@ -156,11 +156,27 @@ function interpV(tbl, pct) {
   return Math.min(13, vb + (pct - pb) * (vb - va) / (pb - pa));
 }
 // 측정 한 번 → 체중 대비 % 와 힘 기준 예상 등급
+// 등척성 버티기 시간 ↔ 최대 힘 비율(Rohmert 곡선): T(초) = 60·(−1.5 + 2.1/f − 0.6/f² + 0.1/f³)
+function rohmertSec(f) { return 60 * (-1.5 + 2.1 / f - 0.6 / f ** 2 + 0.1 / f ** 3); }
+function rohmertFrac(sec) {
+  let lo = 0.15, hi = 1;
+  if (sec >= rohmertSec(lo)) return lo;
+  if (sec <= rohmertSec(hi)) return hi;
+  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (rohmertSec(m) > sec) lo = m; else hi = m; }
+  return (lo + hi) / 2;
+}
+// 맨몸으로 sec초 버텼을 때 10초 최대 무게(체중 %) 추정
+function hangPctFromSec(sec) { return isNum(sec) && sec > 0 ? rohmertFrac(10) / rohmertFrac(sec) * 100 : null; }
 function benchOf(t) {
   if (!t || !isNum(t.bw)) return null;
-  const hangPct = isNum(t.hang) ? (t.bw + t.hang) / t.bw * 100 : null;
-  // 풀업: 추가무게 1회 최대가 있으면 그것, 없으면 맨몸 최대 횟수로 1회 최대 추정(Epley)
-  const pull1 = isNum(t.pull) ? t.bw + t.pull : isNum(t.reps) && t.reps > 0 ? t.bw * (1 + t.reps / 30) : null;
+  // 행보드: 10초 추가무게 기록과 맨몸 최대 시간 환산 중 높은 쪽
+  const hW = isNum(t.hang) ? (t.bw + t.hang) / t.bw * 100 : null, hS = hangPctFromSec(t.hangSec);
+  const hangFrom = isNum(hS) && (!isNum(hW) || hS > hW) ? 'sec' : isNum(hW) ? 'weight' : null;
+  const hangPct = hangFrom === 'sec' ? hS : hW;
+  // 풀업: 추가무게 1회 최대와 맨몸 최대 횟수 환산(Epley) 중 높은 쪽
+  const pW = isNum(t.pull) ? t.bw + t.pull : null, pR = isNum(t.reps) && t.reps > 0 ? t.bw * (1 + t.reps / 30) : null;
+  const pullFrom = isNum(pR) && (!isNum(pW) || pR > pW) ? 'reps' : isNum(pW) ? 'weight' : null;
+  const pull1 = pullFrom === 'reps' ? pR : pW;
   const pullPct = isNum(pull1) ? pull1 / t.bw * 100 : null;
   // 기준표는 20mm 엣지 기준: 다른 깊이로 잰 행보드(예: BM2000 14mm)는 등급 추정에서 뺌
   const bc = Object.values(PLAN.boards).find(x => x.bench && x.bench.id === t.board);
@@ -169,7 +185,7 @@ function benchOf(t) {
   const vs = [vh, vp].filter(isNum);
   const ht = isNum(t.height) ? t.height : state.settings.heightCm;
   return {
-    hangPct, hangGrade, pullPct, vh, vp, v: vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null,
+    hangPct, hangFrom, hangGrade, pullPct, pullFrom, vh, vp, v: vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null,
     bmi: isNum(ht) ? t.bw / (ht / 100) ** 2 : null,
     ape: isNum(t.span) && isNum(ht) ? t.span - ht : null,
   };

@@ -98,6 +98,9 @@
   check('맨몸 풀업 12회 → 1회 최대 약 140%', Math.abs(b.pullPct - 140) < 1, b.pullPct.toFixed(1));
   { const b14 = benchOf({ bw: 65, hang: 0, board: 'bm2000-14', reps: 10 }); check('BM2000 14mm 측정은 등급 추정에서 빠짐 (풀업만 반영)', b14.vh === null && isNum(b14.vp) && b14.v === b14.vp, JSON.stringify({ vh: b14.vh, v: b14.v })); }
   { const b20 = benchOf({ bw: 65, hang: 13, board: 'bm1000-20' }); check('BM1000 20mm 측정은 등급 추정', isNum(b20.vh)); }
+  { const r = benchOf({ bw: 65.1, hang: 0, hangSec: 35, pull: 0, reps: 11, board: 'bm1000-20' }); check('맨몸 35초·추가무게 0 → 10초 최대 약 135% (시간 환산 사용)', r.hangFrom === 'sec' && r.hangPct > 128 && r.hangPct < 142, r.hangPct.toFixed(1)); check('풀업 추가무게 0 + 맨몸 11회 → 횟수 환산 약 137%', r.pullFrom === 'reps' && Math.abs(r.pullPct - 136.7) < 0.5, r.pullPct.toFixed(1)); }
+  { const r = benchOf({ bw: 65, hang: 20, hangSec: 15, board: 'bm1000-20' }); check('추가무게 기록이 더 높으면 그걸 사용', r.hangFrom === 'weight' && Math.abs(r.hangPct - 130.8) < 0.5, r.hangPct.toFixed(1)); }
+  check('Rohmert: 10초 버티면 10초 최대 = 100%', Math.abs(hangPctFromSec(10) - 100) < 0.5, hangPctFromSec(10).toFixed(1));
   { const bs = benchOf({ bw: 65, hangSec: 12, board: 'bm2000-14' }); check('맨몸 매달리기 시간만 있어도 측정 저장 가능 (등급 추정 없음)', bs && bs.vh === null && bs.v === null); }
   check('힘 V6 · 완등 V3 → 기술이 제한 요인', diagnose({ v: 6 }, 3).k === 'tech');
   check('힘 V2 · 완등 V5 → 힘이 제한 요인', diagnose({ v: 2 }, 5).k === 'str');

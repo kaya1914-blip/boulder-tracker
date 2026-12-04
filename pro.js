@@ -278,10 +278,10 @@ function benchView() {
         ${bar('손가락 힘', b.vh, 'h')}${bar('당기는 힘', b.vp, 'p')}${bar('힘 종합', b.v, 'v')}${bar('완등 실력', sl.v >= 0 ? sl.v : null, 's')}
       </div>
       <ul class="plain">
-        ${isNum(b.hangPct) ? `<li><span>${benchShort(t.board)}</span>체중의 <b>${b.hangPct.toFixed(0)}%</b>${delta(b.hangPct, pb && pb.hangPct)} (${(t.bw + t.hang).toFixed(1)}kg) → ${b.hangGrade ? '힘 기준 ' + vTxt(b.vh) : '20mm 기준표가 아니라 등급 추정 없음 · 지난 측정과 비교만'}</li>` : ''}
-        ${isNum(t.hangSec) ? `<li><span>맨몸 매달리기</span><b>${t.hangSec}초</b>${rawDelta(t.hangSec, pt && pt.hangSec, '초')} · ${benchShort(t.board)} (등급 추정 없음, 추세 비교용)</li>` : ''}
+        ${isNum(b.hangPct) ? `<li><span>${benchShort(t.board)}</span>체중의 <b>${b.hangPct.toFixed(0)}%</b>${delta(b.hangPct, pb && pb.hangPct)} (${b.hangFrom === 'sec' ? `맨몸 ${t.hangSec}초를 10초 최대로 환산 · ${(t.bw * b.hangPct / 100).toFixed(1)}kg` : (t.bw + t.hang).toFixed(1) + 'kg'}) → ${b.hangGrade ? '힘 기준 ' + vTxt(b.vh) : '20mm 기준표가 아니라 등급 추정 없음 · 지난 측정과 비교만'}</li>` : ''}
+        ${isNum(t.hangSec) ? `<li><span>맨몸 매달리기</span><b>${t.hangSec}초</b>${rawDelta(t.hangSec, pt && pt.hangSec, '초')} · ${benchShort(t.board)}${b.hangFrom === 'sec' ? ' (위 10초 환산에 반영)' : ' (추세 비교용)'}</li>` : ''}
         ${isNum(t.reps) ? `<li><span>풀업 최대</span><b>${t.reps}회</b>${rawDelta(t.reps, pr && pr.reps, '회')} · ${pullCond(t)}</li>` : ''}
-        ${isNum(b.pullPct) ? `<li><span>풀업</span>체중의 <b>${b.pullPct.toFixed(0)}%</b>${delta(b.pullPct, pb && pb.pullPct)}${isNum(t.pull) ? '' : ' (횟수로 추정)'} → 힘 기준 ${vTxt(b.vp)}</li>` : ''}
+        ${isNum(b.pullPct) ? `<li><span>풀업</span>체중의 <b>${b.pullPct.toFixed(0)}%</b>${delta(b.pullPct, pb && pb.pullPct)}${b.pullFrom === 'reps' ? ` (맨몸 ${t.reps}회로 1회 최대 환산)` : ''} → 힘 기준 ${vTxt(b.vp)}</li>` : ''}
         <li><span>완등</span>${sl.v >= 0 ? `V${sl.v}` : '—'} ${isNum(sl.outdoor) ? `(자연 바위 최근 180일 최고 ${vTxt(sl.outdoor)})` : '(설정한 레벨 · 자연 바위 기록을 넣으면 반영)'}</li>
         ${isNum(state.settings.bodyFat) || isNum(state.settings.smm) ? `<li><span>인바디</span>${isNum(state.settings.bodyFat) ? `체지방률 ${state.settings.bodyFat}% · 제지방량 ${(t.bw * (1 - state.settings.bodyFat / 100)).toFixed(1)}kg` : ''}${isNum(state.settings.smm) ? ` · 골격근량 ${state.settings.smm}kg` : ''}${isNum(state.settings.bodyFat) && isNum(t.hang) ? `<br>체지방만 2kg 줄이면 행보드 ${((t.bw + t.hang) / (t.bw - 2) * 100).toFixed(0)}% (근육은 그대로일 때)` : ''}</li>` : ''}
         ${isNum(b.bmi) ? `<li><span>체격</span>BMI ${b.bmi.toFixed(1)}${isNum(b.ape) ? ` · 리치 지수 ${b.ape > 0 ? '+' : ''}${b.ape}cm (${b.ape >= 3 ? '팔이 긴 편, 먼 홀드에 유리' : b.ape <= -3 ? '팔이 짧은 편, 발·몸 위치로 거리 보완' : '보통'})` : ''}</li>` : ''}
@@ -308,7 +308,7 @@ function reportExtra(mon) {
   const t = tests().filter(x => x.date <= sun).sort((a, b) => b.date.localeCompare(a.date))[0], b = benchOf(t);
   if (b) {
     const dg = diagnose(b, sl.v);
-    L.push(`- 체력 측정(${t.date}, 체중 ${t.bw}kg): 행보드(${benchShort(t.board)}, 하프크림프) 10초 ${isNum(b.hangPct) ? b.hangPct.toFixed(0) + '%BW → ' + vTxt(b.vh) : '-'} · 풀업 1RM ${isNum(b.pullPct) ? b.pullPct.toFixed(0) + '%BW → ' + vTxt(b.vp) : '-'} · 힘 종합 ${vTxt(b.v)} vs 완등 V${sl.v}${dg ? ' → ' + dg.t : ''}${isNum(t.reps) ? ` · 풀업 맨몸 최대 ${t.reps}회(${pullCond(t)})` : ''}${isNum(t.hangSec) ? ` · 맨몸 매달리기 ${t.hangSec}초` : ''}${t.memo ? ` · 메모: ${t.memo}` : ''}`);
+    L.push(`- 체력 측정(${t.date}, 체중 ${t.bw}kg): 행보드(${benchShort(t.board)}, 하프크림프) 10초 ${isNum(b.hangPct) ? b.hangPct.toFixed(0) + '%BW' + (b.hangFrom === 'sec' ? `(맨몸 ${t.hangSec}초 환산)` : '') + ' → ' + (b.hangGrade ? vTxt(b.vh) : '등급 추정 없음') : '-'} · 풀업 1RM ${isNum(b.pullPct) ? b.pullPct.toFixed(0) + '%BW' + (b.pullFrom === 'reps' ? `(${t.reps}회 환산)` : '') + ' → ' + vTxt(b.vp) : '-'} · 힘 종합 ${vTxt(b.v)} vs 완등 V${sl.v}${dg ? ' → ' + dg.t : ''}${isNum(t.reps) ? ` · 풀업 맨몸 최대 ${t.reps}회(${pullCond(t)})` : ''}${isNum(t.hangSec) ? ` · 맨몸 매달리기 ${t.hangSec}초` : ''}${t.memo ? ` · 메모: ${t.memo}` : ''}`);
   }
   const os = overrideStats(sun);
   if (os.n) L.push(`- 최근 4주 추천과 다르게 한 날 ${os.n}일 (회복 권고 무시 ${os.risky}일, 그 뒤 통증 ${os.painAfter}회)`);
