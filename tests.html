@@ -400,6 +400,14 @@
     check('간식: 자유 간식 주 1회(아무 요일) · 하루 200kcal 안 OK · 두 번째는 경고', s9.some(x => x.lv === 'ok' && /자유 간식/.test(x.t)) && s10.some(x => x.lv === 'ok' && /하루 허용/.test(x.t)) && s11.some(x => x.lv === 'warn' && /단 것/.test(x.t)) && s11.some(x => /이미 씀/.test(x.t)), JSON.stringify([s9, s10, s11].map(l => l.map(x => x.lv + ':' + x.t.slice(0, 14)))));
     scene({ '2026-11-14': { session: 'rest', food: { b: [{ f: 'egg', q: 2 }], d: [{ f: 'cake', q: 1 }, { f: 'beer', q: 1 }] } } });
     check('간식: 토요일 쉬는 날 집들이도 주 1회 자유 간식으로 인정', dayCoach('2026-11-14').L.some(x => x.lv === 'ok' && /자유 간식/.test(x.t)));
+    // 안 먹은 끼니 체크: 기록된 날로 인정 · 기록 없음 경고 대신 '안 먹은 끼니' · 음식 담으면 무시
+    scene({ '2026-11-10': { session: 'rest', food: { l: [{ f: 'rice', q: 1 }, { f: 'sides', q: 1 }], d: [{ f: 'chickenboiled', q: 1.5 }, { f: 'rice', q: 1 }] }, skip: { b: true } }, '2026-11-11': { session: 'rest', skip: { b: true, l: true, d: true } }, '2026-11-12': { session: 'rest', food: { b: [{ f: 'egg', q: 2 }] }, skip: { b: true } } });
+    const k10 = dayCoach('2026-11-10'), k11 = dayCoach('2026-11-11');
+    check('안 먹음: 아침 거른 날은 "기록 없음" 경고 대신 안 먹은 끼니로', k10.L.some(x => /안 먹은 끼니 · 아침/.test(x.t)) && !k10.L.some(x => /기록 없음/.test(x.t)), JSON.stringify(k10.L.map(x => x.lv + ':' + x.t.slice(0, 16))));
+    check('안 먹음: 세 끼 다 안 먹은 날도 기록한 날 · 너무 적게 먹음으로 판정', k11.grade && k11.L.some(x => /너무 적게/.test(x.t)) && !k11.L.some(x => /식단 기록 없음/.test(x.t)), JSON.stringify(k11));
+    check('안 먹음: 음식을 담은 끼니는 안 먹음 표시 무시', !skipped('2026-11-12', 'b') && foodTotals('2026-11-12').skip.length === 0 && foodTotals('2026-11-11').logged && foodTotals('2026-11-11').skip.length === 3);
+    check('안 먹음: 7일 식단 기록 일수에 포함', weekFacts('2026-11-12').logged === 3);
+    check('안 먹음: 식단 칸에 "안 먹음" 표시와 되돌리기', /slot-skip/.test(dietCard('2026-11-10')) && /data-act="f-skip"/.test(dietCard('2026-11-10')));
     scene({ '2026-11-10': { session: 'rest', food: big } }, { coachTone: 'soft' });
     check('식단 코치 순하게: 튀김·단 것은 참고로만', dayCoach('2026-11-10').L.filter(x => /튀김|단 것/.test(x.t)).every(x => x.lv === 'info'));
   }

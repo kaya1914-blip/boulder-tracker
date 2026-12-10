@@ -3,7 +3,7 @@
 
 // ---------- 저장 ----------
 const KEY = 'bt.v1';
-const APP_VERSION = 'v59'; // 배포할 때 sw.js의 CACHE와 함께 올림
+const APP_VERSION = 'v60'; // 배포할 때 sw.js의 CACHE와 함께 올림
 function freshState() {
   return normalize({ v: 1, settings: {}, days: {}, weeks: {}, meta: {}, timer: {} });
 }
@@ -417,7 +417,7 @@ function weekStats(mon) {
   const brownVals = ds.map(([, x]) => x.brown).filter(isNum);
   const sleeps = ds.map(([, x]) => x.sleep).filter(isNum);
   // 식단: 적은 날의 기록 그대로 평균. 오늘은 아직 끝나지 않았으니 빼고 계산
-  const fed = ds.filter(([d]) => d < todayStr()).map(([d, x]) => ({ d, sick: !!x.sick, gym: isGymDay(d), ...foodTotals(d) })).filter(f => f.n);
+  const fed = ds.filter(([d]) => d < todayStr()).map(([d, x]) => ({ d, sick: !!x.sick, gym: isGymDay(d), ...foodTotals(d) })).filter(f => f.logged);
   const gymF = fed.filter(f => f.gym), restF = fed.filter(f => !f.gym);
   const diet = { logged: fed.length, p: avg(fed.map(f => f.p)), kGym: avg(gymF.map(f => f.k)), kRest: avg(restF.map(f => f.k)), nGym: gymF.length, low: fed.filter(f => f.k < PLAN.meals.lowKcal) };
   return {
@@ -1095,7 +1095,7 @@ function buildReport(mon) {
     const body = bodyBits(x).join(', ') || '-';
     const climb = [isNum(x.brown) ? `볼륨 완등 ${x.brown}` : '', x.white ? `한계 문제 도달: ${x.white}` : '', x.hang ? `행보드 ${x.hang}` : '', x.pull ? `풀업 ${x.pull}` : '', ...(x.hangLog || []).map(l => `타이머 ${l.title} ${l.setsDone}/${l.sets}세트 ${l.work}초 ${l.board ? l.board + ' ' : ''}${l.grip || ''}${l.load ? ' ' + l.load : ''}`)].filter(Boolean).join(' · ') || '-';
     let meal = '-';
-    { const t = foodTotals(d); if (t.n) meal = `${t.n}개 음식 · ${Math.round(t.k)}kcal · 단백질 ${Math.round(t.p)}g${t.names ? ' (' + t.names + ')' : ''}`; }
+    { const t = foodTotals(d); if (t.logged) meal = `${t.n}개 음식 · ${Math.round(t.k)}kcal · 단백질 ${Math.round(t.p)}g${t.n && t.names ? ' (' + t.names + ')' : ''}${t.skip.length ? ' · 안 먹음: ' + t.skipNames : ''}`; }
     const ld = loadOf(d), work = ld ? `${ld.min}분 · RPE ${ld.rpe}${ld.logged ? '' : ' (기본값)'}` : '-';
     L.push(`| ${md(d)} ${DOW[dow(d)]} | ${ss ? ss.short : '-'}${ss && ss.gym && x.time === 'day' ? '(낮)' : ''} | ${stp} | ${work} | ${isNum(x.weight) ? x.weight : '-'} | ${isNum(x.sleep) ? x.sleep : '-'} | ${body} | ${climb.replace(/\|/g, '/')} | ${meal} |`);
     if (x.note) L.push(`|  | 메모: ${String(x.note).replace(/\|/g, '/').replace(/\n/g, ' ')} |  |  |  |  |  |  |  |`);

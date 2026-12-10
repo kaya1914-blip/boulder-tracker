@@ -872,6 +872,9 @@ select option, select optgroup { background-color: var(--surface); color: var(--
 .sm-quick { flex: none; display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 999px; padding: 9px 12px; font-size: 13px; font-weight: 800; background: rgba(255, 107, 44, .16); color: var(--accent); white-space: nowrap; }
 .sm-quick .ic { width: 15px; height: 15px; }
 .slot-empty .sm-todo { border: 0; }
+.sm-skip { flex: none; border: 0; background: none; color: var(--muted); font-size: 12px; font-weight: 700; padding: 9px 4px; white-space: nowrap; }
+.slot-skip { border-style: solid; border-color: var(--line); opacity: .75; }
+.slot-skip .sm-l small { color: var(--muted); font-weight: 700; }
 .fill-all { margin: 4px 0 10px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .fill-all small { font-size: 12px; font-weight: 600; opacity: .8; }
 .sa-btn.on { border-color: var(--accent); color: var(--accent); }

@@ -332,11 +332,16 @@ function dietNotes(date) {
 const sumItems = items => items.reduce((a, it) => { const f = foodOf(it); a.k += f.k * it.q; a.p += f.p * it.q; return a; }, { k: 0, p: 0 });
 // 추천 구성: [음식 id, 수량] 또는 급식처럼 값이 직접 적힌 { n, k, p, u, q }
 const sugItems = sug => sug.map(x => (Array.isArray(x) ? { f: x[0], q: x[1] } : x.f ? { f: x.f, q: x.q } : { n: x.n, k: x.k, p: x.p, u: x.u, q: x.q }));
+// 안 먹은 끼니: day.skip = { 끼니 id: true }. 그 끼니에 음식을 담으면 무시됨
+function skipped(date, id) { const x = day(date); return !!(x.skip && x.skip[id]) && !((x.food || {})[id] || []).length; }
+function skippedSlots(date) { const x = day(date); return Object.keys(x.skip || {}).filter(id => skipped(date, id)); }
+// 아직 기록도 안 하고 '안 먹음'도 아닌 끼니
+const pendingSlot = (date, fd, sl) => !(fd[sl.id] || []).length && !skipped(date, sl.id);
 function foodTotals(date) {
   const fd = day(date).food || {};
   const all = Object.values(fd).flat();
-  const t = sumItems(all);
-  return { k: t.k, p: t.p, n: all.length, names: all.slice(0, 6).map(it => foodOf(it).n.replace(/ \(.*\)$/, '')).join(', ') + (all.length > 6 ? ' 외' : '') };
+  const t = sumItems(all), skip = skippedSlots(date);
+  return { k: t.k, p: t.p, n: all.length, skip, logged: all.length > 0 || skip.length > 0, skipNames: skip.map(id => slotName(date, id)).join('·'), names: all.slice(0, 6).map(it => foodOf(it).n.replace(/ \(.*\)$/, '')).join(', ') + (all.length > 6 ? ' 외' : '') };
 }
 
 // ---------- 식단 코치 ----------
@@ -376,7 +381,7 @@ function dayFood(date) {
     (list || []).forEach(it => { const kd = foodKind(it, sl); if (kd) kinds[kd].push(it); });
     if ((list || []).some(it => NOODLE_RE.test(foodOf(it).n)) && (list || []).some(it => /밥|햇반/.test(foodOf(it).n) && !/덮밥|볶음밥|김밥|비빔밥|국밥/.test(foodOf(it).n))) mix.push(sl);
   });
-  return { gym, n: tot.n, k: Math.round(tot.k), p: Math.round(tot.p), kt: tg[gym ? 'gym' : 'rest'], pt: tg.protein, kinds, mix };
+  return { gym, n: tot.n, logged: tot.logged, skip: tot.skip, skipNames: tot.skipNames, k: Math.round(tot.k), p: Math.round(tot.p), kt: tg[gym ? 'gym' : 'rest'], pt: tg.protein, kinds, mix };
 }
 const kcalOf = list => Math.round(sumItems(list).k);
 const namesOf = list => [...new Set(list.map(shortName))].slice(0, 3).join(', ');
@@ -385,13 +390,13 @@ function slotName(date, id) { const sl = slotsFor(date).find(x => x.id === id); 
 
 function dayCoach(date) {
   const T = coachTol(), strict = strictCoach(), today = todayStr(), F = dayFood(date), risk = !!goalRisk();
-  const fd = day(date).food || {}, open = slotsFor(date).filter(sl => sl.sug.length && !(fd[sl.id] || []).length);
+  const fd = day(date).food || {}, open = slotsFor(date).filter(sl => sl.sug.length && pendingSlot(date, fd, sl));
   const live = date === today && open.length > 0; // 아직 끼니가 남은 오늘
   const L = [], add = (lv, t) => L.push({ lv, t }), rules = [];
   const bad = risk ? 'warn' : 'bad'; // 목표가 저체중이면 '더 먹었다'를 위반으로 몰지 않음
   const rest = open.reduce((a, sl) => { const t = sumItems(sugItems(sl.sug)); return { k: a.k + t.k, p: a.p + t.p }; }, { k: 0, p: 0 });
   const pk = Math.round(F.k + (live ? rest.k : 0)), pp = Math.round(F.p + (live ? rest.p : 0));
-  if (!F.n) {
+  if (!F.logged) {
     if (date < today) add('bad', '식단 기록 없음 · 안 적은 날은 관리 안 된 날로 봅니다');
     else add('info', `아직 기록 없음 · 오늘 목표 ${F.kt.toLocaleString()}kcal · 단백질 ${F.pt}g`);
   } else {
@@ -417,6 +422,8 @@ function dayCoach(date) {
       if (Sw.length) add(strict ? 'warn' : 'info', `단 것 ${kcalOf(Sw)}kcal (${namesOf(Sw)})${strict ? ' · 배는 안 부르고 칼로리만 큽니다' : ''}`);
       add('info', `간식 합계 ${jk}kcal · ${why}`);
     }
+    const skipMain = F.gym && F.skip.some(id => ['l', 'd'].includes(id));
+    if (F.skip.length) add(skipMain ? 'warn' : 'info', `안 먹은 끼니 · ${F.skipNames}${skipMain ? ' · 암장 날 점심·저녁을 거르면 회복이 늦습니다' : ''}`);
     if (F.mix.length) add(strict ? 'warn' : 'info', `면+밥 한 끼 (${F.mix.map(id => slotName(date, id)).join('·')}) · 탄수화물이 두 배`);
     const miss = open.filter(sl => ['b', 'l', 'd'].includes(sl.id)); // 간식·운동 중 칸은 비어도 됨
     if (date < today && miss.length) add('warn', `${miss.map(sl => sl.t.replace(/ \(.*\)$/, '')).join('·')} 기록 없음 · 굶었으면 괜찮지만, 안 적은 거면 판정이 틀립니다`);
@@ -425,11 +432,11 @@ function dayCoach(date) {
   // 등급: 하루가 끝났거나 끼니를 다 적은 날만
   const nb = L.filter(x => x.lv === 'bad').length, nw = L.filter(x => x.lv === 'warn').length;
   const sc = 100 - nb * 25 - nw * 10;
-  const grade = live || (!F.n && date >= today) ? null : !F.n ? 'F' : sc >= 90 ? 'A' : sc >= 75 ? 'B' : sc >= 60 ? 'C' : sc >= 40 ? 'D' : 'F';
+  const grade = live || (!F.logged && date >= today) ? null : !F.logged ? 'F' : sc >= 90 ? 'A' : sc >= 75 ? 'B' : sc >= 60 ? 'C' : sc >= 40 ? 'D' : 'F';
   // 오늘 지킬 것: 지난 7일 문제에서 오늘 할 일 한두 개
   if (date === today) {
     const W = weekFacts(date), leftK = F.kt - F.k, leftP = F.pt - F.p;
-    if (F.n && leftK > 0) rules.push(`남은 한도 <b>${leftK.toLocaleString()}kcal</b>${leftP > 0 ? ` · 단백질 <b>${leftP}g</b> 더` : ' · 단백질은 채움'}`);
+    if (F.logged && leftK > 0) rules.push(`남은 한도 <b>${leftK.toLocaleString()}kcal</b>${leftP > 0 ? ` · 단백질 <b>${leftP}g</b> 더` : ' · 단백질은 채움'}`);
     if (!F.gym && W.restR && W.restR > T.over) rules.push(`지난 쉬는 날 평균 ${pct(W.restR)} → 오늘(쉬는 날)은 ${F.kt.toLocaleString()}kcal 넘기지 않기 · 간식은 단백질 음료·계란·그릭요거트만`);
     if (F.gym && W.gymR && W.gymR < 0.85) rules.push(`지난 암장 날 평균 ${pct(W.gymR)} → 오늘은 최소 ${Math.round(F.kt * 0.9).toLocaleString()}kcal · 점심 밥 남기지 말고 운동 직후 단백질부터`);
     if (F.gym) { if (W.alcDays) rules.push('오늘은 암장 날 · 술 금지'); }
@@ -446,7 +453,7 @@ function dayCoach(date) {
 function weekFacts(date) {
   const end = date >= todayStr() ? addDays(todayStr(), -1) : date, T = coachTol();
   const ds = Array.from({ length: 7 }, (_, i) => addDays(end, i - 6)).map(d => Object.assign({ d }, dayFood(d)));
-  const lg = ds.filter(x => x.n), avg = a => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : null);
+  const lg = ds.filter(x => x.logged), avg = a => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : null);
   const gymL = lg.filter(x => x.gym), restL = lg.filter(x => !x.gym);
   return {
     ds, lg, end, logged: lg.length,
@@ -506,7 +513,7 @@ const PROTEIN_SNACKS = [['protein', 1], ['greekyogurt', 1.5], ['egg', 2], ['soym
 function proteinHelper(date, p, pt, k, kt) {
   if (date !== todayStr() || !foodTotals(date).n) return '';
   // 아직 안 먹은 끼니는 추천(급식·고정 포함)대로 먹는다고 보고, 그래도 모자랄 때만
-  const fd = day(date).food || {}, rest = slotsFor(date).filter(sl => !(fd[sl.id] || []).length).reduce((a, sl) => { const t = sumItems(sugItems(sl.sug)); return { k: a.k + t.k, p: a.p + t.p }; }, { k: 0, p: 0 });
+  const fd = day(date).food || {}, rest = slotsFor(date).filter(sl => pendingSlot(date, fd, sl)).reduce((a, sl) => { const t = sumItems(sugItems(sl.sug)); return { k: a.k + t.k, p: a.p + t.p }; }, { k: 0, p: 0 });
   const gap = Math.round(pt - p - rest.p), left = Math.round(kt - k - rest.k), later = rest.p > 0;
   if (gap < 8) return '';
   const opts = PROTEIN_SNACKS.map(([f, q]) => ({ f, q, k: Math.round(FOOD_MAP[f].k * q), p: Math.round(FOOD_MAP[f].p * q) }))
@@ -533,7 +540,7 @@ function dietCard(date) {
     ${tg.auto.none ? `<button class="nag" data-act="tab" data-tab="settings">${ic('scale')}체중·키·나이를 넣으면 칼로리와 단백질 목표가 내 몸에 맞춰집니다 · 설정</button>` : ''}
     ${dietNotes(date).map(n => `<p class="note">${ic('spark')}${n}</p>`).join('')}
     ${proteinHelper(date, p, pt, k, kt)}
-    ${(() => { const n = slots.filter(sl => sl.sug.length && !(fd[sl.id] || []).length).length; return n >= 2 ? `<button class="btn wide fill-all" data-act="f-fill-all" data-date="${date}">${ic('check')}남은 ${n}끼 한 번에 기록 <small>급식·고정·추천대로 · 다르게 먹은 끼니만 고치기</small></button>` : ''; })()}
+    ${(() => { const n = slots.filter(sl => sl.sug.length && pendingSlot(date, fd, sl)).length; return n >= 2 ? `<button class="btn wide fill-all" data-act="f-fill-all" data-date="${date}">${ic('check')}남은 ${n}끼 한 번에 기록 <small>급식·고정·추천대로 · 다르게 먹은 끼니만 고치기</small></button>` : ''; })()}
     <div class="slots">${slots.map(sl => slotBlock(date, sl, fd[sl.id] || [])).join('')}</div>
     <p class="hint">칼로리는 음식 DB의 대략치입니다. 피할 것 · ${PLAN.avoid}</p>
   </section>`;
@@ -543,6 +550,10 @@ function slotBlock(date, sl, items) {
   const t = sumItems(items), sg = sumItems(sugItems(sl.sug));
   const sugText = sugItems(sl.sug).map(it => `${foodOf(it).n.replace(/ \(.*\)$/, '')} ${qtyText(it.q)}`).join(' + ');
   const key = date + ':' + sl.id, open = openSlots().has(key);
+  if (!items.length && skipped(date, sl.id)) return `<div class="slot slot-min slot-empty slot-skip">
+      <span class="sm-main"><span class="sm-l"><b>${sl.t}</b><small>안 먹음</small></span></span>
+      <button class="sm-todo" data-act="f-skip" data-date="${date}" data-slot="${sl.id}" aria-label="${sl.t} 안 먹음 취소">되돌리기</button>
+    </div>`;
   if (!items.length && !open) { // 아직 안 먹은 끼니: 접어 두고, 추천(또는 급식·고정 끼니)대로 한 번에 기록하는 버튼
     const what = sl.cafe ? '급식' : sl.fixed ? '고정' : '추천';
     return `<div class="slot slot-min slot-empty">
@@ -550,6 +561,7 @@ function slotBlock(date, sl, items) {
         <span class="sm-l"><b>${sl.t}</b><small>${sl.sug.length ? `${what} ${Math.round(sg.k)}kcal · ${esc(sugText)}` : '아직 기록 안 함 · 눌러서 고르기'}</small></span></button>
       ${sl.sug.length ? `<button class="sm-quick" data-act="f-sug" data-date="${date}" data-slot="${sl.id}" aria-label="${sl.t} ${what}대로 기록">${ic('check')}${what}대로</button>`
         : `<button class="sm-todo" data-act="f-open" data-date="${date}" data-slot="${sl.id}">기록하기</button>`}
+      <button class="sm-skip" data-act="f-skip" data-date="${date}" data-slot="${sl.id}" aria-label="${sl.t} 안 먹음으로 표시">안 먹음</button>
     </div>`;
   }
   if (items.length && !open) {
@@ -577,7 +589,7 @@ function slotBlock(date, sl, items) {
       ${items.length ? `<button class="sa-btn ${fixedMeals()[sl.id] && sameItems(fixedMeals()[sl.id], items) ? 'on' : ''}" data-act="f-fix" data-date="${date}" data-slot="${sl.id}">${ic('target')}${fixedMeals()[sl.id] && sameItems(fixedMeals()[sl.id], items) ? '매일 이대로 (고정됨)' : '매일 이대로'}</button>` : ''}
       ${items.length ? `<button class="sa-btn" data-act="f-combo-save" data-date="${date}" data-slot="${sl.id}">${ic('copy')}조합 저장</button>` : ''}
       ${sl.id === 'd' ? `<button class="sa-btn" data-act="f-dinners" data-date="${date}">${ic('food')}추천 메뉴 보기</button>` : ''}
-      ${items.length ? `<button class="sa-btn ghost" data-act="f-clear" data-date="${date}" data-slot="${sl.id}">비우기</button>` : ''}<button class="sa-btn fold" data-act="f-toggle" data-key="${key}" aria-expanded="true">${ic('check')}접기</button>
+      ${items.length ? '' : `<button class="sa-btn ghost" data-act="f-skip" data-date="${date}" data-slot="${sl.id}">안 먹음</button>`}${items.length ? `<button class="sa-btn ghost" data-act="f-clear" data-date="${date}" data-slot="${sl.id}">비우기</button>` : ''}<button class="sa-btn fold" data-act="f-toggle" data-key="${key}" aria-expanded="true">${ic('check')}접기</button>
     </div>
   </div>`;
 }
@@ -865,7 +877,7 @@ document.addEventListener('click', e => {
       const x = dayW(d); x.food = x.food || {};
       const before = JSON.stringify(x.food);
       let n = 0, kc = 0;
-      slotsFor(d).forEach(sl => { if (sl.sug.length && !(x.food[sl.id] || []).length) { x.food[sl.id] = sugItems(sl.sug); n++; kc += sumItems(x.food[sl.id]).k; } });
+      slotsFor(d).forEach(sl => { if (sl.sug.length && pendingSlot(d, x.food, sl)) { x.food[sl.id] = sugItems(sl.sug); n++; kc += sumItems(x.food[sl.id]).k; } });
       commit();
       return toast(`${n}끼 ${Math.round(kc).toLocaleString()}kcal 기록됨`, { label: '되돌리기', fn: () => { dayW(d).food = JSON.parse(before); commit(); toast('되돌렸어요'); } });
     }
@@ -885,12 +897,20 @@ document.addEventListener('click', e => {
       commit();
       return toast(`${sl.t} ${Math.round(sumItems(day(d).food[sl.id]).k)}kcal 기록`, { label: '되돌리기', fn: () => { dayW(d).food = JSON.parse(before); commit(); } });
     }
-    case 'f-clear': { const x = dayW(d); if (x.food) delete x.food[b.dataset.slot]; return commit(); }
+    case 'f-clear': { const x = dayW(d); if (x.food) delete x.food[b.dataset.slot]; if (x.skip) delete x.skip[b.dataset.slot]; return commit(); }
+    case 'f-skip': { // 이 끼니는 안 먹음 ↔ 되돌리기
+      const x = dayW(d), id = b.dataset.slot, t = slotName(d, id);
+      x.skip = x.skip || {};
+      if (x.skip[id]) { delete x.skip[id]; if (!Object.keys(x.skip).length) delete x.skip; commit(); return toast(`${t} 안 먹음 취소`); }
+      x.skip[id] = true; openSlots().delete(d + ':' + id);
+      commit();
+      return toast(`${t} 안 먹음으로 표시`, { label: '되돌리기', fn: () => { const y = dayW(d); if (y.skip) delete y.skip[id]; commit(); } });
+    }
     case 'f-del': {
       const list = slotItems(d, b.dataset.slot), it = list[+b.dataset.i];
       if (!it) return;
       list.splice(+b.dataset.i, 1);
-      if (!list.length) delete dayW(d).food[b.dataset.slot];
+      if (!list.length) { delete dayW(d).food[b.dataset.slot]; if (dayW(d).skip) delete dayW(d).skip[b.dataset.slot]; }
       toast(`${foodOf(it).n.replace(/ \(.*\)$/, '')} 삭제`);
       return commit();
     }
@@ -926,7 +946,7 @@ document.addEventListener('click', e => {
       if (!it) return;
       it.q = stepQty(it, +b.dataset.d);
       if (it.q <= 0.01) list.splice(+b.dataset.i, 1);
-      if (!list.length) delete dayW(d).food[b.dataset.slot];
+      if (!list.length) { delete dayW(d).food[b.dataset.slot]; if (dayW(d).skip) delete dayW(d).skip[b.dataset.slot]; }
       return commit();
     }
     case 'f-open': openSlots().add(d + ':' + b.dataset.slot); return openSheet({ mode: 'food', date: d, slot: b.dataset.slot, cat: '자주', q: '', pend: [] });
