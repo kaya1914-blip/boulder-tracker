@@ -3,7 +3,7 @@
 
 // ---------- 저장 ----------
 const KEY = 'bt.v1';
-const APP_VERSION = 'v60'; // 배포할 때 sw.js의 CACHE와 함께 올림
+const APP_VERSION = 'v61'; // 배포할 때 sw.js의 CACHE와 함께 올림
 function freshState() {
   return normalize({ v: 1, settings: {}, days: {}, weeks: {}, meta: {}, timer: {} });
 }
@@ -408,6 +408,34 @@ function loadCard(date) {
 }
 
 // ---------- 주간 통계·판정 ----------
+// 한계 문제 기록(자유 입력)에서 완등한 색·V 등급 개수 읽기. 예: "보라 6개, 갈색 3개, 흰색1개 완등" · "흰색 완등 · 회색 7번째 홀드"
+function limitSends(text) {
+  const out = {}, t = String(text || '');
+  if (!/완등/.test(t)) return out;
+  const cs = sysColors(), endSend = /완등\s*[.!]?\s*$/.test(t);
+  t.split(/[,，·\/]|\n/).forEach(seg => {
+    const sent = /완등/.test(seg) || (endSend && /\d+\s*개/.test(seg) && !/홀드|번째|도달/.test(seg));
+    if (!sent) return;
+    const names = cs ? cs.map(c => c.n) : [];
+    names.forEach(n => { const m = seg.match(new RegExp(n + '\\s*(\\d+)?\\s*개?')); if (m) out[n] = (out[n] || 0) + (m[1] ? +m[1] : 1); });
+    (seg.match(/V\s*(\d+)\s*(\d+)?\s*개?/gi) || []).forEach(v => { const m = v.match(/V\s*(\d+)\s*(\d+)?/i); out['V' + m[1]] = (out['V' + m[1]] || 0) + (m[2] ? +m[2] : 1); });
+  });
+  return out;
+}
+// 그 색(또는 V 등급)의 대략 V 값
+function sendV(name) { if (/^V\d+$/.test(name)) return +name.slice(1); const c = (sysColors() || []).find(x => x.n === name); return c ? c.lo : null; }
+// 레벨보다 높은 색의 첫 완등 날짜와 최근 28일 개수
+function upSends(end) {
+  const ds = Object.keys(state.days).filter(d => d <= end).sort(), first = {}, recent = {};
+  ds.forEach(d => Object.entries(limitSends(day(d).white)).forEach(([n, c]) => {
+    const v = sendV(n); if (!isNum(v) || v <= lvl()) return;
+    if (!first[n]) first[n] = d;
+    if (d > addDays(end, -28)) recent[n] = (recent[n] || 0) + c;
+  }));
+  return { first, recent };
+}
+// 아침을 거른 날: 그날 식단을 적었는데 아침 칸이 비었거나 '안 먹음'
+const noBreakfast = d => foodTotals(d).logged && !((day(d).food || {}).b || []).length;
 function weekStats(mon) {
   const ds = weekDates(mon).map(d => [d, day(d)]);
   const weights = ds.map(([, x]) => x.weight).filter(isNum);
@@ -419,7 +447,11 @@ function weekStats(mon) {
   // 식단: 적은 날의 기록 그대로 평균. 오늘은 아직 끝나지 않았으니 빼고 계산
   const fed = ds.filter(([d]) => d < todayStr()).map(([d, x]) => ({ d, sick: !!x.sick, gym: isGymDay(d), ...foodTotals(d) })).filter(f => f.logged);
   const gymF = fed.filter(f => f.gym), restF = fed.filter(f => !f.gym);
-  const diet = { logged: fed.length, p: avg(fed.map(f => f.p)), kGym: avg(gymF.map(f => f.k)), kRest: avg(restF.map(f => f.k)), nGym: gymF.length, low: fed.filter(f => f.k < PLAN.meals.lowKcal) };
+  const tgw = targets(addDays(mon, 6));
+  let run = 0, bRun = 0, bEnd = null;
+  ds.forEach(([d]) => { if (d <= todayStr() && noBreakfast(d)) { run++; if (run > bRun) { bRun = run; bEnd = d; } } else if (d < todayStr()) run = 0; });
+  const diet = { logged: fed.length, p: avg(fed.map(f => f.p)), kGym: avg(gymF.map(f => f.k)), kRest: avg(restF.map(f => f.k)), nGym: gymF.length, low: fed.filter(f => f.k < PLAN.meals.lowKcal),
+    kRatio: avg(fed.map(f => f.k / (f.gym ? tgw.gym : tgw.rest))), noB: bRun, noBEnd: bEnd };
   return {
     diet,
     mon, ds, weights, avg: avg(weights), sleepAvg: avg(sleeps),
@@ -440,6 +472,8 @@ function weekStats(mon) {
   };
 }
 
+// 식단을 3일 이상 적었고 평균이 목표 칼로리의 75% 미만이면 '덜 먹은 주'
+const underfed = st => st.diet.logged >= 3 && isNum(st.diet.kRatio) && st.diet.kRatio < 0.75;
 function verdict(mon) {
   const st = state.settings, s = weekStats(mon), p = weekStats(addDays(mon, -7));
   const w = weekNo(mon);
@@ -470,6 +504,13 @@ function verdict(mon) {
         if (diff < 0) flags.fast = true;
         cards.push({ lv: 'warn', icon: 'scale', t: diff < 0 ? '체중이 빠지는 중' : '체중이 느는 중', b: `${line}. 유지가 목표라 ${diff < 0 ? '다음 주 암장 날 ' + fuelTip() : '간식·야식을 줄입니다.'}` });
       } else cards.push({ lv: 'ok', icon: 'scale', t: '체중 유지 중', b: `${line}. 계획대로 진행합니다.` });
+    } else if (diff < 0 && underfed(s)) {
+      // 목표보다 한참 덜 먹어서 빠진 주: '순조'라고 하지 않음
+      flags.underfed = true;
+      cards.push({ lv: 'warn', icon: 'scale', t: '덜 먹어서 빠짐', b: `${line}. 이번 주는 목표 칼로리의 ${Math.round(s.diet.kRatio * 100)}%만 먹었습니다${s.sick.length ? ' (아픈 날 포함)' : ''}. 빠진 무게의 상당 부분은 수분·장 내용물이라 정상으로 먹으면 0.3~0.6kg 다시 오를 수 있고, 그건 실패가 아닙니다. 다음 주는 줄이지 말고 목표 칼로리를 다 먹는 것이 먼저입니다.` });
+    } else if (diff > -st.plateauKg && underfed(p)) {
+      // 지난주가 덜 먹은 주면 이번 주 반등은 정상 → 정체로 보고 밥을 줄이지 않음
+      cards.push({ lv: 'info', icon: 'scale', t: '체중 반등 · 정체 판정 보류', b: `${line}. 지난주는 목표의 ${Math.round(p.diet.kRatio * 100)}%만 먹은 주라, 다시 먹으면서 수분이 돌아온 것으로 봅니다. 밥 양은 그대로 갑니다.` });
     } else if (diff > -st.plateauKg) {
       flags.plateau = true;
       cards.push({ lv: 'warn', icon: 'scale', t: '체중 정체', b: `${line}. 다음 주 쉬는 날은 끼니마다 밥 0.5공기를 더 줄입니다.` });
@@ -519,14 +560,33 @@ function verdict(mon) {
       const pp = dt.p / tg.protein, warnAt = PLAN.meals.proteinWarn;
       if (pp < warnAt) {
         flags.protein = Math.round(dt.p);
-        // 한 번에 목표까지 올리지 않고 지난주 평균 + 20g씩 단계적으로
-        flags.proteinStep = Math.min(tg.protein, Math.round((dt.p + PLAN.meals.proteinStep) / 5) * 5);
-        cards.push({ lv: 'warn', icon: 'alert', t: `단백질 부족 · 평균 ${Math.round(dt.p)}g / 목표 ${tg.protein}g`, b: `목표의 ${Math.round(pp * 100)}%입니다. 한 번에 다 채우려 하지 말고 다음 주는 ${flags.proteinStep}g부터 갑니다. 아침 계란 2개(+12g)와 운동 직후 단백질 음료나 두유(+7~20g)만 지켜도 하루 20~30g이 늘어납니다.${note}` });
+        // 평소엔 잘 먹던 사람(지난 2주 중 목표의 90% 이상인 주)이 잠깐 떨어진 거면 바로 목표로,
+        // 원래 적게 먹던 사람이면 한 번에 올리지 않고 지난주 평균 + 20g씩 단계적으로
+        const base = [p, weekStats(addDays(mon, -14))].filter(x => x.diet.logged >= 3).map(x => x.diet.p);
+        const usual = base.length && Math.max(...base) >= tg.protein * 0.9 ? Math.max(...base) : null;
+        flags.proteinStep = usual ? tg.protein : Math.min(tg.protein, Math.round((dt.p + PLAN.meals.proteinStep) / 5) * 5);
+        cards.push({ lv: 'warn', icon: 'alert', t: `단백질 부족 · 평균 ${Math.round(dt.p)}g / 목표 ${tg.protein}g`, b: usual
+          ? `목표의 ${Math.round(pp * 100)}%입니다. 최근엔 평균 ${Math.round(usual)}g을 먹던 주가 있어 일시적으로 떨어진 것으로 봅니다. 단계 없이 다음 주 바로 ${tg.protein}g으로 돌아갑니다. 아침 계란 2개와 저녁 단백질 반찬부터 원래대로 챙기세요.${note}`
+          : `목표의 ${Math.round(pp * 100)}%입니다. 한 번에 다 채우려 하지 말고 다음 주는 ${flags.proteinStep}g부터 갑니다. 아침 계란 2개(+12g)와 운동 직후 단백질 음료나 두유(+7~20g)만 지켜도 하루 20~30g이 늘어납니다.${note}` });
       }
       const kp = dt.nGym ? dt.kGym / tg.gym : null;
       if (isNum(kp) && kp < 0.85) cards.push({ lv: 'warn', icon: 'bolt', t: `암장 날 칼로리 부족 · 평균 ${Math.round(dt.kGym).toLocaleString()} / ${tg.gym.toLocaleString()}kcal`, b: `목표의 ${Math.round(kp * 100)}%입니다. 운동하는 날 너무 적게 먹으면 회복이 늦고 다음 세션 힘이 떨어집니다. ${st.preMeal === 'no' ? '점심 밥 남기지 않기 · 운동 중 스포츠음료나 두유 · 운동 직후 단백질 음료부터 챙기세요.' : '운동 전후 간식(바나나·단백질 음료)부터 챙기세요.'}${note}` });
       if (pp >= warnAt && !(isNum(kp) && kp < 0.85)) cards.push({ lv: 'ok', icon: 'check', t: '식단 순조', b: `단백질 평균 ${Math.round(dt.p)}g / 목표 ${tg.protein}g${isNum(kp) ? ` · 암장 날 ${Math.round(dt.kGym).toLocaleString()}kcal` : ''}.${note}` });
     }
+  }
+  if (s.diet.noB >= 3) {
+    flags.noBreakfast = s.diet.noB;
+    cards.push({ lv: 'warn', icon: 'food', t: `아침 ${s.diet.noB}일 연속 거름`, b: `${md(addDays(s.diet.noBEnd, 1 - s.diet.noB))}~${md(s.diet.noBEnd)}. 아침을 거르면 하루 단백질이 15~20g 모자라고 저녁 허기로 몰아 먹기 쉽습니다. 시간이 없으면 계란 2개·바나나·두유 중 하나라도 먹으세요.` });
+  }
+  { // 레벨보다 높은 색 첫 완등 · 최근 28일 3개 이상이면 레벨 올리기 제안
+    const end = addDays(mon, 6), u = upSends(end);
+    Object.entries(u.first).filter(([, d]) => d >= mon && d <= end).forEach(([n, d]) => {
+      flags.firstSend = (flags.firstSend || []).concat(n);
+      cards.push({ lv: 'ok', icon: 'star', t: `${n} 첫 완등 · ${md(d)}`, b: `지금 레벨(${gName(lvl())})보다 높은 등급의 첫 완등입니다. 최근 4주 ${n} 완등 ${u.recent[n] || 1}개 · 3개가 되면 레벨 올리기를 고려하세요.` });
+    });
+    Object.entries(u.recent).filter(([n, c]) => c >= 3 && !(u.first[n] >= mon)).forEach(([n, c]) => {
+      cards.push({ lv: 'info', icon: 'star', t: `레벨 올리기 고려 · 최근 4주 ${n} 완등 ${c}개`, b: `설정에서 레벨을 ${n}(V${sendV(n)})로 올리면 한계·볼륨 처방이 한 단계 올라갑니다. 볼륨 문제가 버겁다면 한 주 더 지켜보세요.` });
+    });
   }
   const os = overrideStats(addDays(mon, 6));
   if (os.painAfter) cards.push({ lv: 'warn', icon: 'alert', t: `회복 권고를 무시한 뒤 통증 ${os.painAfter}회`, b: `최근 4주 동안 쉬라는 날 손가락 운동을 한 날이 ${os.risky}일이고, 그중 ${os.painAfter}번은 1~2일 안에 통증을 기록했습니다. 회복 추천을 따라 주세요.` });
@@ -752,7 +812,7 @@ function metricFields(date, sid) {
       <button class="mt-btn" data-act="brown" data-date="${date}" data-delta="-1" aria-label="하나 빼기">${ic('minus')}</button>
       <b>${isNum(x.brown) ? x.brown : 0}</b><small>개</small>
       <button class="mt-btn" data-act="brown" data-date="${date}" data-delta="1" aria-label="하나 더하기">${ic('plus')}</button></div></div>`;
-  const white = `<label class="field"><span>한계 문제(${g.proj}) 도달 홀드</span><input type="text" placeholder="예: ${g.proj.split('~').pop()} 3번 · 7번째 홀드" data-field="white" data-date="${date}" value="${esc(x.white)}"></label>`;
+  const white = `<label class="field"><span>한계 문제(${g.proj}) 도달 홀드</span><input type="text" placeholder="예: ${g.proj.split('~').pop()} 1개 완등 · ${g.proj.split('~').pop()} 3번 7번째 홀드" data-field="white" data-date="${date}" value="${esc(x.white)}"></label>`;
   const hangOpts = ['', ...tier().hangLevels, ...(x.hang && x.hang !== '생략' && !tier().hangLevels.includes(x.hang) ? [x.hang] : []), '생략'].map(o => `<option ${x.hang === o ? 'selected' : ''} value="${esc(o)}">${o || '선택'}</option>`).join('');
   const hang = `<label class="field"><span>행보드 단계</span><select data-field="hang" data-date="${date}">${hangOpts}</select></label>`;
   const pull = `<label class="field"><span>풀업 세트별 횟수</span><input type="text" inputmode="numeric" placeholder="예: 5,5,5,4" data-field="pull" data-date="${date}" value="${esc(x.pull)}"></label>`;
@@ -1104,6 +1164,8 @@ function buildReport(mon) {
   L.push('## 주간 요약');
   L.push(`- 암장 ${s.gymDone}회, 운동 세션 ${s.done}회, 고강도 연속 ${s.consec}회${s.busy ? ', 바쁜 주' : ''}`);
   L.push(`- 체중 주 평균 ${f1(s.avg)}kg (기록 ${s.weights.length}일), 지난주 ${f1(v.p.avg)}kg`);
+  { const u = upSends(addDays(mon, 6)), wk = {}; weekDates(mon).forEach(d => Object.entries(limitSends(day(d).white)).forEach(([n, c]) => { wk[n] = (wk[n] || 0) + c; }));
+    if (Object.keys(wk).length) L.push(`- 한계 완등: ${Object.entries(wk).map(([n, c]) => `${n} ${c}개${u.first[n] >= mon && u.first[n] <= addDays(mon, 6) ? ' (첫 완등)' : ''}`).join(', ')}`); }
   L.push(`- 수면 평균 ${isNum(s.sleepAvg) ? s.sleepAvg.toFixed(1) + '시간' : '-'}, 6시간 미만 ${s.short}일`);
   L.push(`- 몸 상태 기록 ${weekDates(mon).filter(d => bodyBits(day(d)).length).length}/7일 ('-'는 기록 안 한 날, 아픈 데 없이 체크한 날은 '이상 없음')`);
   L.push(`- 볼륨 완등 최고 ${s.brownMax ?? '-'}개`);

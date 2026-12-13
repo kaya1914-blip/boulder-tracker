@@ -412,6 +412,30 @@
     check('식단 코치 순하게: 튀김·단 것은 참고로만', dayCoach('2026-11-10').L.filter(x => /튀김|단 것/.test(x.t)).every(x => x.lv === 'info'));
   }
 
+  // 주간 판정 개선: 덜 먹어서 빠짐 · 일시적 단백질 부족은 바로 목표로 · 아침 연속 거름 · 새 색 첫 완등
+  {
+    const full = { b: [{ f: 'juice', q: 1 }, { f: 'egg', q: 2 }], l: [{ f: 'rice', q: 1 }, { f: 'sides', q: 1 }], d: [{ f: 'chickenboiled', q: 1.5 }, { f: 'rice', q: 1 }] };
+    const lowB = { l: [{ f: 'rice', q: 1 }, { f: 'sides', q: 1 }] };
+    const D = {};
+    ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26'].forEach((d, i) => { D[d] = { session: i % 2 ? 'rest' : 'volume', weight: 64.8, food: full }; });
+    D['2026-11-30'] = { session: 'limit', weight: 64.8, food: full, white: '흰색 3번 7번째 홀드' };
+    ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'].forEach((d, i) => { D[d] = { session: 'rest', weight: 64.8, food: full }; });
+    ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'].forEach((d, i) => { D[d] = { session: i === 2 ? 'volume' : 'rest', weight: 64.1, food: lowB, skip: { b: true } }; });
+    D['2026-12-13'] = { session: 'limit', weight: 63.7, white: '보라 6개, 갈색 3개, 흰색1개 완등' };
+    scene(D, { level: 5, gradeSys: 'wave', goal: 'cut', startWeight: 65.5, targetWeight: 63, targetDate: '2026-12-13', weight: 65 });
+    const v = verdict('2026-12-07'), c = t => v.cards.find(x => new RegExp(t).test(x.t));
+    check('덜 먹고 빠진 주는 "순조" 대신 "덜 먹어서 빠짐"', !!c('덜 먹어서 빠짐') && !c('체중 순조') && v.flags.underfed, JSON.stringify(v.cards.map(x => x.t)));
+    check('평소 잘 먹던 사람의 단백질 부족 → 단계 없이 바로 목표', v.flags.proteinStep === targets('2026-12-13').protein && /바로/.test((c('단백질 부족') || {}).b), (c('단백질 부족') || {}).b);
+    check('아침 5일 연속 거름 감지', /아침 5일 연속/.test((c('아침') || {}).t || ''), JSON.stringify(v.s.diet.noB));
+    check('레벨(갈색 V5)보다 높은 흰색 첫 완등 표시', !!c('흰색 첫 완등 · 12/13') && v.cards.find(x => /흰색 첫 완등/.test(x.t)).lv === 'ok');
+    check('완등 읽기: 도달 홀드 기록은 완등으로 안 셈', JSON.stringify(limitSends('보라 6개, 갈색 3개, 흰색1개 완등')) === '{"보라":6,"갈색":3,"흰색":1}' && !Object.keys(limitSends('흰색 3번 7번째 홀드')).length && JSON.stringify(limitSends('갈색 완등 · 흰색 7번째 홀드')) === '{"갈색":1}');
+    check('주간 리포트에 한계 완등과 첫 완등 표시', /한계 완등: .*흰색 1개 \(첫 완등\)/.test(buildReport('2026-12-07')), '');
+    // 다음 주: 덜 먹은 주 다음의 반등은 정체로 보지 않음
+    ['2026-12-14', '2026-12-15', '2026-12-16'].forEach(d => { state.days[d] = { session: 'rest', weight: 64.3, food: full }; });
+    const v2 = verdict('2026-12-14');
+    check('덜 먹은 주 다음 반등은 정체 판정 보류 (밥 안 줄임)', v2.cards.some(x => /정체 판정 보류/.test(x.t)) && !v2.flags.plateau, JSON.stringify(v2.cards.map(x => x.t)));
+  }
+
   // 담기 화면: 한 번에 채우기는 급식·내 조합만 (어제 그대로·앱 추천 없음) · 즐겨찾기가 맨 위 · 최근 검색
   {
     scene({ '2026-11-15': { food: { b: [{ f: 'juice', q: 1 }, { f: 'egg', q: 2 }] } } });

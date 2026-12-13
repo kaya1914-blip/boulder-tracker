@@ -322,7 +322,8 @@ function cafeCard() {
 function dietNotes(date) {
   const gym = isGymDay(date), pf = verdict(addDays(mondayOf(date), -7)).flags, notes = [];
   if (gym && day(date).time === 'day') notes.push('낮 운동: 점심을 운동 2시간 전에 든든하게 먹고, 운동 전 계란은 뺍니다.');
-  if (pf.protein) notes.push(`지난주 단백질 평균 ${pf.protein}g → 이번 주는 ${pf.proteinStep}g부터 (최종 목표 ${targets(date).protein}g) · 아침 계란 2개 + 운동 직후(쉬는 날은 오후) 단백질 음료·두유부터`);
+  if (pf.protein) notes.push(pf.proteinStep >= targets(date).protein ? `지난주 단백질 평균 ${pf.protein}g (일시적으로 떨어짐) → 이번 주는 바로 ${pf.proteinStep}g · 아침 계란 2개와 저녁 단백질 반찬부터 원래대로` : `지난주 단백질 평균 ${pf.protein}g → 이번 주는 ${pf.proteinStep}g부터 (최종 목표 ${targets(date).protein}g) · 아침 계란 2개 + 운동 직후(쉬는 날은 오후) 단백질 음료·두유부터`);
+  if (pf.underfed) notes.push('지난주는 목표보다 한참 덜 먹은 주 → 이번 주는 줄이지 말고 목표 칼로리를 다 먹기 · 체중이 조금 다시 올라도 수분입니다');
   if (gym && pf.fast) notes.push(`지난주 판정(과감량·힘 떨어짐) → ${afterWork() ? '운동 중 바나나우유(또는 초코우유) 1팩 추가' : '운동 전 식빵 1장 추가'}`);
   if (state.settings.cafeOn && dow(date) >= 1 && dow(date) <= 5 && !cafeToday(date)) notes.push('이 날 급식 메뉴가 아직 없습니다 · 설정 → 회사 급식에서 붙여넣으면 점심을 한 번에 기록합니다');
   if (pf.plateau && goalOf() === 'gain') notes.push('지난주 체중이 늘지 않음 → 오늘은 끼니마다 밥 0.5공기 늘린 양으로 추천합니다');
@@ -337,11 +338,16 @@ function skipped(date, id) { const x = day(date); return !!(x.skip && x.skip[id]
 function skippedSlots(date) { const x = day(date); return Object.keys(x.skip || {}).filter(id => skipped(date, id)); }
 // 아직 기록도 안 하고 '안 먹음'도 아닌 끼니
 const pendingSlot = (date, fd, sl) => !(fd[sl.id] || []).length && !skipped(date, sl.id);
+// 끼니 이름 (verdict·slotsFor를 거치지 않는 가벼운 조회)
+function mealLabel(id) {
+  for (const v of Object.values(PLAN.meals)) if (Array.isArray(v)) { const m = v.find(x => x && x.id === id && x.t); if (m) return m.t.replace(/ \(.*\)$|·.*$/g, '').trim(); }
+  return (PLAN.meals.legacySlots || {})[id] || id;
+}
 function foodTotals(date) {
   const fd = day(date).food || {};
   const all = Object.values(fd).flat();
   const t = sumItems(all), skip = skippedSlots(date);
-  return { k: t.k, p: t.p, n: all.length, skip, logged: all.length > 0 || skip.length > 0, skipNames: skip.map(id => slotName(date, id)).join('·'), names: all.slice(0, 6).map(it => foodOf(it).n.replace(/ \(.*\)$/, '')).join(', ') + (all.length > 6 ? ' 외' : '') };
+  return { k: t.k, p: t.p, n: all.length, skip, logged: all.length > 0 || skip.length > 0, skipNames: skip.map(mealLabel).join('·'), names: all.slice(0, 6).map(it => foodOf(it).n.replace(/ \(.*\)$/, '')).join(', ') + (all.length > 6 ? ' 외' : '') };
 }
 
 // ---------- 식단 코치 ----------
@@ -439,6 +445,7 @@ function dayCoach(date) {
     if (F.logged && leftK > 0) rules.push(`남은 한도 <b>${leftK.toLocaleString()}kcal</b>${leftP > 0 ? ` · 단백질 <b>${leftP}g</b> 더` : ' · 단백질은 채움'}`);
     if (!F.gym && W.restR && W.restR > T.over) rules.push(`지난 쉬는 날 평균 ${pct(W.restR)} → 오늘(쉬는 날)은 ${F.kt.toLocaleString()}kcal 넘기지 않기 · 간식은 단백질 음료·계란·그릭요거트만`);
     if (F.gym && W.gymR && W.gymR < 0.85) rules.push(`지난 암장 날 평균 ${pct(W.gymR)} → 오늘은 최소 ${Math.round(F.kt * 0.9).toLocaleString()}kcal · 점심 밥 남기지 말고 운동 직후 단백질부터`);
+    if ([1, 2, 3].every(i => noBreakfast(addDays(date, -i))) && !((day(date).food || {}).b || []).length) rules.push('최근 3일 아침을 걸렀습니다 → 오늘은 아침부터 · 계란 2개·바나나·두유 중 하나라도');
     if (F.gym) { if (W.alcDays) rules.push('오늘은 암장 날 · 술 금지'); }
     else if (W.alcDays > 1) rules.push(`지난 7일 술 ${W.alcDays}회 (한도 주 1회 초과) → 앞으로 7일은 금주`);
     else if (W.alcDays === 1) rules.push('지난 7일 술 1회 → 이번 주 한도는 이미 씀');
