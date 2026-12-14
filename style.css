@@ -221,6 +221,14 @@ button:disabled { cursor: default; }
 .counter b { font-family: var(--num); font-size: 34px; font-weight: 700; min-width: 2ch; text-align: center; line-height: 1; }
 .counter small { color: var(--muted); margin-left: -10px; }
 .counter .mt-btn { width: 44px; height: 44px; border-radius: 12px; }
+.field > span b { color: var(--ink); }
+.sends { display: flex; flex-direction: column; gap: 8px; }
+.send-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; background: var(--surface-2); border-radius: 12px; }
+.send-n { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 15px; }
+.send-dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--line-2); flex: none; }
+.counter.sm { gap: 10px; }
+.counter.sm b { font-size: 26px; }
+.counter.sm .mt-btn { width: 38px; height: 38px; }
 
 /* 세션 고르기 */
 .opt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }

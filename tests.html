@@ -437,6 +437,19 @@
     check('덜 먹은 주 다음 반등은 정체 판정 보류 (밥 안 줄임)', v2.cards.some(x => /정체 판정 보류/.test(x.t)) && !v2.flags.plateau, JSON.stringify(v2.cards.map(x => x.t)));
   }
 
+  // 볼륨 완등 색별 기록: 웨이브락 갈색(V5) → 보라·갈색·흰색 · 합계는 brown으로 · 리포트·첫 완등에 반영
+  {
+    scene({ '2026-12-16': { session: 'volume', sends: { 보라: 3, 갈색: 5, 흰색: 1 }, brown: 9 } }, { level: 5, gradeSys: 'wave' });
+    check('색별 볼륨: 갈색 레벨이면 보라·갈색·흰색 세 칸', sendGrades().map(c => c.n).join(',') === '보라,갈색,흰색', sendGrades().map(c => c.n).join(','));
+    const mf = metricFields('2026-12-16', 'volume');
+    check('색별 볼륨: 칸마다 +/− 버튼과 합계', (mf.match(/data-act="send"/g) || []).length === 6 && /합계 <b>9<\/b>/.test(mf));
+    const rp = buildReport('2026-12-14');
+    check('색별 볼륨: 리포트에 색별 개수와 주간 합계', /볼륨 완등 9 \(보라 3 · 갈색 5 · 흰색 1\)/.test(rp) && /색별 주간 합계 보라 3 · 갈색 5 · 흰색 1/.test(rp), (rp.match(/볼륨 완등[^\n]*/g) || []).join(' | '));
+    check('색별 볼륨: 흰색 볼륨 완등도 첫 완등으로 인정', upSends('2026-12-20').first['흰색'] === '2026-12-16');
+    scene({}, { level: 6, gradeSys: 'wave' });
+    check('색별 볼륨: 흰색 레벨이면 갈색·흰색·회색', sendGrades().map(c => c.n).join(',') === '갈색,흰색,회색');
+  }
+
   // 담기 화면: 한 번에 채우기는 급식·내 조합만 (어제 그대로·앱 추천 없음) · 즐겨찾기가 맨 위 · 최근 검색
   {
     scene({ '2026-11-15': { food: { b: [{ f: 'juice', q: 1 }, { f: 'egg', q: 2 }] } } });

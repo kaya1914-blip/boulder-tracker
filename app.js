@@ -3,7 +3,7 @@
 
 // ---------- 저장 ----------
 const KEY = 'bt.v1';
-const APP_VERSION = 'v62'; // 배포할 때 sw.js의 CACHE와 함께 올림
+const APP_VERSION = 'v63'; // 배포할 때 sw.js의 CACHE와 함께 올림
 function freshState() {
   return normalize({ v: 1, settings: {}, days: {}, weeks: {}, meta: {}, timer: {} });
 }
@@ -434,7 +434,8 @@ function sendV(name) { if (/^V\d+$/.test(name)) return +name.slice(1); const c =
 // 레벨보다 높은 색의 첫 완등 날짜와 최근 28일 개수
 function upSends(end) {
   const ds = Object.keys(state.days).filter(d => d <= end).sort(), first = {}, recent = {};
-  ds.forEach(d => Object.entries(limitSends(day(d).white)).forEach(([n, c]) => {
+  const merged = d => { const o = limitSends(day(d).white); sendsOf(day(d)).forEach(([n, c]) => { o[n] = Math.max(o[n] || 0, c); }); return o; };
+  ds.forEach(d => Object.entries(merged(d)).forEach(([n, c]) => {
     const v = sendV(n); if (!isNum(v) || v <= lvl()) return;
     if (!first[n]) first[n] = d;
     if (d > addDays(end, -28)) recent[n] = (recent[n] || 0) + c;
@@ -450,6 +451,8 @@ function weekStats(mon) {
   let consec = 0;
   weekDates(mon).forEach(d => { if (isHigh(sessOn(d)) && isHigh(sessOn(addDays(d, -1)))) consec++; });
   const brownVals = ds.map(([, x]) => x.brown).filter(isNum);
+  const colorSum = {}, colorMax = {};
+  ds.forEach(([, x]) => sendsOf(x).forEach(([n, c]) => { colorSum[n] = (colorSum[n] || 0) + c; colorMax[n] = Math.max(colorMax[n] || 0, c); }));
   const sleeps = ds.map(([, x]) => x.sleep).filter(isNum);
   // 식단: 적은 날의 기록 그대로 평균. 오늘은 아직 끝나지 않았으니 빼고 계산
   const fed = ds.filter(([d]) => d < todayStr()).map(([d, x]) => ({ d, sick: !!x.sick, gym: isGymDay(d), ...foodTotals(d) })).filter(f => f.logged);
@@ -464,7 +467,7 @@ function weekStats(mon) {
     mon, ds, weights, avg: avg(weights), sleepAvg: avg(sleeps),
     gymDone: ds.filter(([, x]) => S(x.session) && S(x.session).gym && didIt(x)).length,
     done: ds.filter(([, x]) => didIt(x) && x.session !== 'rest').length,
-    brownMax: brownVals.length ? Math.max(...brownVals) : null,
+    brownMax: brownVals.length ? Math.max(...brownVals) : null, colorSum, colorMax,
     whites: ds.filter(([, x]) => x.white).map(([d, x]) => [d, x.white]),
     hangs: ds.filter(([, x]) => x.hang || x.pull).map(([d, x]) => [d, x.hang, x.pull]),
     hangLogs: ds.flatMap(([d, x]) => (x.hangLog || []).map(l => [d, l])),
@@ -812,13 +815,26 @@ function morningCard(date) {
   </section>`;
 }
 
+// 볼륨 완등을 색(등급)별로: 내 레벨 한 칸 아래 · 내 레벨 · 한 칸 위 (웨이브락 갈색이면 보라·갈색·흰색)
+function sendGrades(L = lvl()) {
+  const cs = sysColors();
+  if (cs) { const i = colorIdx(L); return [i - 1, i, i + 1].filter(k => k >= 0 && k < cs.length).map(k => ({ n: cs[k].n, hex: cs[k].hex })); }
+  return [L - 1, L, L + 1].filter(v => v >= 0 && v <= 10).map(v => ({ n: 'V' + v, hex: null }));
+}
+const sendsOf = x => Object.entries(x.sends || {}).filter(([, c]) => c > 0);
+const sendsTxt = x => sendsOf(x).map(([n, c]) => `${n} ${c}`).join(' · ');
 function metricFields(date, sid) {
   const x = day(date);
   const g = grades();
-  const brown = `<div class="field"><span>볼륨 완등 (${g.vol})</span><div class="counter">
-      <button class="mt-btn" data-act="brown" data-date="${date}" data-delta="-1" aria-label="하나 빼기">${ic('minus')}</button>
-      <b>${isNum(x.brown) ? x.brown : 0}</b><small>개</small>
-      <button class="mt-btn" data-act="brown" data-date="${date}" data-delta="1" aria-label="하나 더하기">${ic('plus')}</button></div></div>`;
+  const sg = sendGrades(), have = x.sends || {};
+  const rows = sg.concat(Object.keys(have).filter(n => have[n] > 0 && !sg.some(c => c.n === n)).map(n => ({ n, hex: ((sysColors() || []).find(c => c.n === n) || {}).hex || null })));
+  const legacy = isNum(x.brown) && !sendsOf(x).length && x.brown > 0;
+  const brown = `<div class="field"><span>볼륨 완등 · 색별${sendsOf(x).length ? ` · 합계 <b>${x.brown}</b>개` : ''}</span><div class="sends">
+      ${rows.map(c => `<div class="send-row"><span class="send-n">${c.hex ? `<i class="send-dot" style="background:${c.hex}"></i>` : ''}${esc(c.n)}</span><div class="counter sm">
+        <button class="mt-btn" data-act="send" data-date="${date}" data-c="${esc(c.n)}" data-delta="-1" aria-label="${esc(c.n)} 하나 빼기">${ic('minus')}</button>
+        <b>${have[c.n] || 0}</b>
+        <button class="mt-btn" data-act="send" data-date="${date}" data-c="${esc(c.n)}" data-delta="1" aria-label="${esc(c.n)} 하나 더하기">${ic('plus')}</button></div></div>`).join('')}
+    </div>${legacy ? `<p class="hint">예전 방식 합계 ${x.brown}개 · 색별로 넣으면 합계가 그걸로 바뀝니다</p>` : ''}</div>`;
   const white = `<label class="field"><span>한계 문제(${g.proj}) 도달 홀드</span><input type="text" placeholder="예: ${g.proj.split('~').pop()} 1개 완등 · ${g.proj.split('~').pop()} 3번 7번째 홀드" data-field="white" data-date="${date}" value="${esc(x.white)}"></label>`;
   const hangOpts = ['', ...tier().hangLevels, ...(x.hang && x.hang !== '생략' && !tier().hangLevels.includes(x.hang) ? [x.hang] : []), '생략'].map(o => `<option ${x.hang === o ? 'selected' : ''} value="${esc(o)}">${o || '선택'}</option>`).join('');
   const hang = `<label class="field"><span>행보드 단계</span><select data-field="hang" data-date="${date}">${hangOpts}</select></label>`;
@@ -1068,7 +1084,7 @@ function viewRecord() {
     </section>` +
     `<section class="card"><div class="card-h"><h2>최근 기록</h2><span class="muted">${hist.length}일</span></div>${hist.length ? `<ul class="hist">${hist.map(k => {
       const y = state.days[k], s = S(y.session);
-      const bits = [isNum(y.brown) ? '완등 ' + y.brown : '', y.white ? '한계 ' + esc(y.white) : '', y.hang ? esc(y.hang) : '', y.pull ? '풀업 ' + esc(y.pull) : '', (y.hangLog || []).length ? '행보드 타이머 ' + y.hangLog.length + '회' : '', ...bodyBits(y).filter(t => !/^(힘|근육)/.test(t))].filter(Boolean).join(' · ');
+      const bits = [isNum(y.brown) ? '완등 ' + y.brown + (sendsOf(y).length ? ` (${esc(sendsTxt(y))})` : '') : '', y.white ? '한계 ' + esc(y.white) : '', y.hang ? esc(y.hang) : '', y.pull ? '풀업 ' + esc(y.pull) : '', (y.hangLog || []).length ? '행보드 타이머 ' + y.hangLog.length + '회' : '', ...bodyBits(y).filter(t => !/^(힘|근육)/.test(t))].filter(Boolean).join(' · ');
       return `<li><button data-act="goto" data-target="record" data-date="${k}">
         <span class="h-d"><b>${parse(k).getDate()}</b><small>${DOW[dow(k)]}</small></span>
         <span class="h-mid"><span class="h-s ${s ? 'i-' + s.intensity : ''}">${s ? s.short : '기록'}</span><span class="h-b">${bits || '&nbsp;'}</span></span>
@@ -1160,7 +1176,7 @@ function buildReport(mon) {
     let stp = '-';
     if (ss && x.session !== 'rest') { const sp = getSteps(x.session, d).filter(z => !z.skip); stp = `${sp.filter(z => (x.checks || {})[z.id]).length}/${sp.length}`; }
     const body = bodyBits(x).join(', ') || '-';
-    const climb = [isNum(x.brown) ? `볼륨 완등 ${x.brown}` : '', x.white ? `한계 문제 도달: ${x.white}` : '', x.hang ? `행보드 ${x.hang}` : '', x.pull ? `풀업 ${x.pull}` : '', ...(x.hangLog || []).map(l => `타이머 ${l.title} ${l.setsDone}/${l.sets}세트 ${l.work}초 ${l.board ? l.board + ' ' : ''}${l.grip || ''}${l.load ? ' ' + l.load : ''}`)].filter(Boolean).join(' · ') || '-';
+    const climb = [isNum(x.brown) ? `볼륨 완등 ${x.brown}${sendsOf(x).length ? ` (${sendsTxt(x)})` : ''}` : '', x.white ? `한계 문제 도달: ${x.white}` : '', x.hang ? `행보드 ${x.hang}` : '', x.pull ? `풀업 ${x.pull}` : '', ...(x.hangLog || []).map(l => `타이머 ${l.title} ${l.setsDone}/${l.sets}세트 ${l.work}초 ${l.board ? l.board + ' ' : ''}${l.grip || ''}${l.load ? ' ' + l.load : ''}`)].filter(Boolean).join(' · ') || '-';
     let meal = '-';
     { const t = foodTotals(d); if (t.logged) meal = `${t.n}개 음식 · ${Math.round(t.k)}kcal · 단백질 ${Math.round(t.p)}g${t.n && t.names ? ' (' + t.names + ')' : ''}${t.skip.length ? ' · 안 먹음: ' + t.skipNames : ''}`; }
     const ld = loadOf(d), work = ld ? `${ld.min}분 · RPE ${ld.rpe}${ld.logged ? '' : ' (기본값)'}` : '-';
@@ -1175,7 +1191,7 @@ function buildReport(mon) {
     if (Object.keys(wk).length) L.push(`- 한계 완등: ${Object.entries(wk).map(([n, c]) => `${n} ${c}개${u.first[n] >= mon && u.first[n] <= addDays(mon, 6) ? ' (첫 완등)' : ''}`).join(', ')}`); }
   L.push(`- 수면 평균 ${isNum(s.sleepAvg) ? s.sleepAvg.toFixed(1) + '시간' : '-'}, 6시간 미만 ${s.short}일`);
   L.push(`- 몸 상태 기록 ${weekDates(mon).filter(d => bodyBits(day(d)).length).length}/7일 ('-'는 기록 안 한 날, 아픈 데 없이 체크한 날은 '이상 없음')`);
-  L.push(`- 볼륨 완등 최고 ${s.brownMax ?? '-'}개`);
+  L.push(`- 볼륨 완등 최고 ${s.brownMax ?? '-'}개${Object.keys(s.colorSum).length ? ` · 색별 주간 합계 ${Object.entries(s.colorSum).map(([n, c]) => `${n} ${c}`).join(' · ')} (한 세션 최고 ${Object.entries(s.colorMax).map(([n, c]) => `${n} ${c}`).join(' · ')})` : ''}`);
   { const ls = weekDates(mon).map(loadOf).filter(Boolean); L.push(`- 운동량(시간×RPE) 합계 ${ls.reduce((a, l) => a + l.au, 0).toLocaleString()} · 시간·RPE 직접 기록 ${ls.filter(l => l.logged).length}/${ls.length}일`); }
   { const dt = s.diet, tg = targets(addDays(mon, 6)); L.push(`- 식단 기록 ${dt.logged}일 · 평균 단백질 ${isNum(dt.p) ? Math.round(dt.p) + 'g' : '-'} / ${tg.protein}g · 암장 날 평균 ${isNum(dt.kGym) ? Math.round(dt.kGym) + 'kcal' : '-'} / ${tg.gym} · 쉬는 날 평균 ${isNum(dt.kRest) ? Math.round(dt.kRest) + 'kcal' : '-'} / ${tg.rest}`); }
   { const wc = weekCoach(addDays(mon, 6) < todayStr() ? addDays(mon, 6) : todayStr()); L.push(`- 식단 코치(${strictCoach() ? '엄격' : '순하게'}) 날짜별 등급: ${wc.grades.map(x => `${md(x.d)} ${x.g || '-'}`).join(' · ')} · ${wc.L.filter(x => x.lv !== 'ok').map(x => x.t).join(' / ') || '이상 없음'}`); }
@@ -1470,6 +1486,14 @@ document.addEventListener('click', e => {
       return commit();
     }
     case 'brown': { const x = dayW(d); x.brown = Math.max(0, (isNum(x.brown) ? x.brown : 0) + +b.dataset.delta); return commit(); }
+    case 'send': { // 색별 볼륨 완등 · 합계는 x.brown으로 (예전 기록·추이와 이어지게)
+      const x = dayW(d), c = b.dataset.c;
+      x.sends = x.sends || {};
+      x.sends[c] = Math.max(0, (x.sends[c] || 0) + +b.dataset.delta);
+      if (!x.sends[c]) delete x.sends[c];
+      x.brown = Object.values(x.sends).reduce((a, v) => a + v, 0);
+      return commit();
+    }
     case 'busy': case 'hold': {
       const m = b.dataset.mon;
       state.weeks[m] = state.weeks[m] || {}; state.weeks[m][a] = !state.weeks[m][a];
