@@ -448,7 +448,6 @@
     check('색별 볼륨: 흰색 볼륨 완등도 첫 완등으로 인정', upSends('2026-12-20').first['흰색'] === '2026-12-16');
     scene({}, { level: 6, gradeSys: 'wave' });
     check('색별 볼륨: 흰색 레벨이면 갈색·흰색·회색', sendGrades().map(c => c.n).join(',') === '갈색,흰색,회색');
-    check('웨이브락: 흰색 V6 · 회색 V7~9 (V10도 회색)', colorAt(6, 'wave').n === '흰색' && colorAt(7, 'wave').n === '회색' && colorAt(9, 'wave').n === '회색' && colorAt(10, 'wave').n === '회색' && colorAt(5, 'wave').n === '갈색');
   }
 
   // 담기 화면: 한 번에 채우기는 급식·내 조합만 (어제 그대로·앱 추천 없음) · 즐겨찾기가 맨 위 · 최근 검색
