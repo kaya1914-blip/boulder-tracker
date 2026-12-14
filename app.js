@@ -3,7 +3,7 @@
 
 // ---------- 저장 ----------
 const KEY = 'bt.v1';
-const APP_VERSION = 'v61'; // 배포할 때 sw.js의 CACHE와 함께 올림
+const APP_VERSION = 'v62'; // 배포할 때 sw.js의 CACHE와 함께 올림
 function freshState() {
   return normalize({ v: 1, settings: {}, days: {}, weeks: {}, meta: {}, timer: {} });
 }
@@ -412,13 +412,20 @@ function loadCard(date) {
 function limitSends(text) {
   const out = {}, t = String(text || '');
   if (!/완등/.test(t)) return out;
-  const cs = sysColors(), endSend = /완등\s*[.!]?\s*$/.test(t);
+  const names = (sysColors() || []).map(c => c.n), endSend = /완등\s*[.!]?\s*$/.test(t);
+  const NO = /실패|못|안\s*(됨|돼|풀|나)|시도|도전|홀드|번째|도달|[x×✕]/i;
+  const tokRe = new RegExp(`(${names.concat(['V\\s*\\d+']).join('|')})`, 'gi');
   t.split(/[,，·\/]|\n/).forEach(seg => {
-    const sent = /완등/.test(seg) || (endSend && /\d+\s*개/.test(seg) && !/홀드|번째|도달/.test(seg));
-    if (!sent) return;
-    const names = cs ? cs.map(c => c.n) : [];
-    names.forEach(n => { const m = seg.match(new RegExp(n + '\\s*(\\d+)?\\s*개?')); if (m) out[n] = (out[n] || 0) + (m[1] ? +m[1] : 1); });
-    (seg.match(/V\s*(\d+)\s*(\d+)?\s*개?/gi) || []).forEach(v => { const m = v.match(/V\s*(\d+)\s*(\d+)?/i); out['V' + m[1]] = (out['V' + m[1]] || 0) + (m[2] ? +m[2] : 1); });
+    // 등급(색) 이름마다 다음 등급 이름 앞까지를 한 덩어리로: "갈색 3개 완등 흰색 1개 시도" → 갈색만
+    const ms = [...seg.matchAll(tokRe)];
+    ms.forEach((m, i) => {
+      const cl = seg.slice(m.index, i + 1 < ms.length ? ms[i + 1].index : seg.length);
+      const sent = /완등/.test(cl) ? !NO.test(cl.replace(/완등/g, '')) : endSend && /\d+\s*개/.test(cl) && !NO.test(cl);
+      if (!sent) return;
+      const key = /^V/i.test(m[1]) ? 'V' + m[1].replace(/\D/g, '') : m[1];
+      const c = cl.slice(m[1].length).match(/^\s*(\d+)\s*개/);
+      out[key] = (out[key] || 0) + (c ? +c[1] : 1);
+    });
   });
   return out;
 }

@@ -429,6 +429,7 @@
     check('아침 5일 연속 거름 감지', /아침 5일 연속/.test((c('아침') || {}).t || ''), JSON.stringify(v.s.diet.noB));
     check('레벨(갈색 V5)보다 높은 흰색 첫 완등 표시', !!c('흰색 첫 완등 · 12/13') && v.cards.find(x => /흰색 첫 완등/.test(x.t)).lv === 'ok');
     check('완등 읽기: 도달 홀드 기록은 완등으로 안 셈', JSON.stringify(limitSends('보라 6개, 갈색 3개, 흰색1개 완등')) === '{"보라":6,"갈색":3,"흰색":1}' && !Object.keys(limitSends('흰색 3번 7번째 홀드')).length && JSON.stringify(limitSends('갈색 완등 · 흰색 7번째 홀드')) === '{"갈색":1}');
+    check('완등 읽기: 실패·시도·안 풀림은 완등으로 안 셈', JSON.stringify(limitSends('갈색 3개 완등 흰색 1개 시도')) === '{"갈색":3}' && !Object.keys(limitSends('흰색 완등 실패')).length && JSON.stringify(limitSends('보라 6개, 갈색 3개 완등, 흰색은 안풀림')) === '{"갈색":3}' && JSON.stringify(limitSends('흰색 2번 시도, 갈색 2개 완등')) === '{"갈색":2}' && !Object.keys(limitSends('흰색 완등 못함')).length, JSON.stringify([limitSends('갈색 3개 완등 흰색 1개 시도'), limitSends('흰색 완등 실패'), limitSends('보라 6개, 갈색 3개 완등, 흰색은 안풀림')]));
     check('주간 리포트에 한계 완등과 첫 완등 표시', /한계 완등: .*흰색 1개 \(첫 완등\)/.test(buildReport('2026-12-07')), '');
     // 다음 주: 덜 먹은 주 다음의 반등은 정체로 보지 않음
     ['2026-12-14', '2026-12-15', '2026-12-16'].forEach(d => { state.days[d] = { session: 'rest', weight: 64.3, food: full }; });
