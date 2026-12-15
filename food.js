@@ -215,9 +215,31 @@ function cafeDayLine(date, list) {
 // 앱이 공개돼 있어 키를 코드에 넣을 수 없으므로, 쓰는 사람이 자기 폰에 한 번 넣음. 키는 상태(state)와 따로 저장해 백업 파일에 들어가지 않음
 const AI_KEY = 'bt.aikey';
 // 무료 모델을 차례로: 한도가 차거나(429) 모델이 없어지면(404) 다음 모델로. 모델마다 무료 한도가 따로
-const AI_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-flash-lite-latest'];
+const AI_MODELS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'];
 const aiUrl = m => `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
 const aiKey = () => { try { return localStorage.getItem(AI_KEY) || ''; } catch (e) { return ''; } };
+const shortMsg = t => String(t || '').replace(/\s+/g, ' ').slice(0, 90);
+// Gemini 호출 공용: 모델을 차례로 시도. 키·권한 문제만 '키 문제'로 알리고, 모델이 없거나(404) 한도(429)·형식 오류(400)면 다음 모델로
+async function aiGenerate(parts, { json = true, timeout = 180000 } = {}) {
+  const key = aiKey();
+  if (!key) throw new Error('Gemini 키가 없어요 · 설정 → 회사 급식에서 키를 넣어 주세요');
+  let last = '';
+  for (const m of AI_MODELS) {
+    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), timeout);
+    let res;
+    try {
+      res = await fetch(aiUrl(m), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: ctl.signal,
+        body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: Object.assign({ temperature: 0 }, json ? { responseMimeType: 'application/json' } : {}) }) });
+    } catch (err) { clearTimeout(to); throw new Error(err && err.name === 'AbortError' ? '3분이 지나도 답이 없어요. 잠시 뒤 다시 해 주세요' : '인터넷 연결을 확인해 주세요 (Gemini 서버에 닿지 못함)'); }
+    clearTimeout(to);
+    if (res.ok) { const d = await res.json(), ps = ((((d.candidates || [])[0] || {}).content || {}).parts || []); return ps.map(x => x.text || '').join(''); }
+    let msg = ''; try { const e = await res.json(); msg = (e.error && (e.error.message || e.error.status)) || ''; } catch (e) { /* 본문 없음 */ }
+    if (res.status === 401 || /API key not valid|API_KEY_INVALID|API key expired|PERMISSION_DENIED|has not been used|is disabled|SERVICE_DISABLED/i.test(msg)) throw new Error(`키 문제 (${res.status}) · ${shortMsg(msg)} · "키 지우기" 후 AI Studio에서 키를 다시 복사해 넣어 주세요`);
+    if (/location is not supported/i.test(msg)) throw new Error('이 지역에서는 Gemini API를 쓸 수 없다고 합니다');
+    last = res.status === 429 ? `오늘 무료 사용량을 다 썼어요 (${m})` : `${m} ${res.status}${msg ? ' · ' + shortMsg(msg) : ''}`;
+  }
+  throw new Error(`Gemini가 답하지 않았어요 · ${last}`);
+}
 function setAiKey(k) { try { if (k) localStorage.setItem(AI_KEY, k); else localStorage.removeItem(AI_KEY); } catch (e) { toast('이 브라우저에는 키를 저장할 수 없어요'); } }
 // Gemini 앱(채팅)에 사진과 같이 보낼 요청문: 이 앱의 붙여넣기 형식 그대로, 칼로리·단백질까지 붙여 달라고
 function geminiAsk(meal) {
@@ -241,7 +263,7 @@ function photoBox() {
     <button class="btn" data-act="f-ai-key">${ic('check')}키 저장</button></div>`;
   return `<div class="photo-box">${mealSeg}<h3 class="h3">앱에서 바로 사진 읽기</h3>
     <label class="btn primary wide photo-btn">${ic('target')}식단표 사진 찍기 · 고르기<input type="file" id="cafePhoto" accept="image/*" hidden></label>
-    <p class="hint">사진의 <b>${meal}</b> 메뉴를 요일별로 읽어 아래 칸에 채웁니다(칼로리·단백질은 구내식당 1인분 대략치). 저장 전에 미리보기로 확인하세요. 사진은 Google Gemini로 보내 읽습니다. <button class="link-sm" data-act="f-ai-key-del">키 지우기</button></p>${viaApp}</div>`;
+    <p class="hint">사진의 <b>${meal}</b> 메뉴를 요일별로 읽어 아래 칸에 채웁니다(칼로리·단백질은 구내식당 1인분 대략치). 저장 전에 미리보기로 확인하세요. 사진은 Google Gemini로 보내 읽습니다. <button class="link-sm" data-act="f-ai-test">키 확인</button> · <button class="link-sm" data-act="f-ai-key-del">키 지우기</button></p>${viaApp}</div>`;
 }
 // 사진을 1600px 이하 JPEG로 줄여 base64로
 function shrinkImage(file, max = 1600) {
@@ -271,27 +293,16 @@ function menuJsonToText(j) {
   }).filter(Boolean).join('\n');
 }
 async function readMenuPhoto(file) {
-  const key = aiKey();
-  if (!file || !key) return;
+  if (!file || !aiKey()) return;
   ui.cafeBusy = true; render();
   try {
     const data = await shrinkImage(file), meal = ui.cafeMeal || '중식';
     const prompt = `회사 구내식당 주간 식단표 사진입니다. "${meal}" 메뉴만 요일별로 읽어 주세요. 표의 열·행 구조를 보고 요일과 끼니를 정확히 구분하세요.
 JSON으로만 답하세요: {"days":[{"day":"월","date":"사진에 날짜가 있으면 11/23 형식, 없으면 빈 문자열","dishes":[{"n":"메뉴 이름(사진 글자 그대로)","k":구내식당 1인분 추정 칼로리(정수),"p":단백질 추정 g(정수)}]}]}
 규칙: 사진에 없는 메뉴는 넣지 마세요. 밥이 따로 적혀 있지 않으면 밥은 넣지 마세요. 원산지·알레르기 표시는 빼세요. 그 끼니가 없는 요일은 빼세요.`;
-    const body = m => JSON.stringify({ contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data } }, { text: prompt }] }],
-      generationConfig: Object.assign({ responseMimeType: 'application/json', temperature: 0 }, m === 'gemini-flash-latest' ? { thinkingConfig: { thinkingLevel: 'low' } } : {}) });
-    let res = null;
-    for (const m of AI_MODELS) {
-      const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 180000);
-      try { res = await fetch(aiUrl(m), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: body(m), signal: ctl.signal }); }
-      catch (err) { throw new Error(err && err.name === 'AbortError' ? '3분이 지나도 답이 없어요. 잠시 뒤 다시 해 주세요' : '인터넷 연결을 확인해 주세요'); }
-      finally { clearTimeout(to); }
-      if (res.status !== 429 && res.status !== 404) break;
-    }
-    if (!res.ok) throw new Error(res.status === 429 ? '오늘 무료 사용량을 다 썼어요. 내일 다시 하거나 직접 입력하세요' : res.status === 400 || res.status === 401 || res.status === 403 ? '키가 맞지 않아요. "키 지우기" 후 다시 넣어 주세요' : `메뉴판을 읽지 못했어요 (${res.status})`);
-    const d = await res.json(), part = d.candidates && d.candidates[0] && d.candidates[0].content && d.candidates[0].content.parts[0];
-    const text = menuJsonToText(JSON.parse((part && part.text) || '{}'));
+    const out = await aiGenerate([{ inlineData: { mimeType: 'image/jpeg', data } }, { text: prompt }]);
+    let parsed; try { parsed = JSON.parse(out || '{}'); } catch (e) { throw new Error('답을 읽지 못했어요. 다시 해 주세요'); }
+    const text = menuJsonToText(parsed);
     if (!text) throw new Error('메뉴를 찾지 못했어요. 식단표가 화면에 꽉 차고 글자가 잘 보이게 다시 찍어 주세요');
     ui.cafeMon = ui.cafeMon || cafeDefaultMon();
     ui.cafeDraft = text; ui.cafePrev = parseCafe(text, ui.cafeMon);
@@ -300,6 +311,26 @@ JSON으로만 답하세요: {"days":[{"day":"월","date":"사진에 날짜가 �
   ui.cafeBusy = false; render();
 }
 document.addEventListener('change', e => { if (e.target && e.target.id === 'cafePhoto') { const f = e.target.files[0]; e.target.value = ''; readMenuPhoto(f); } });
+// 포장지 영양정보 사진 → 직접 입력 칸 채우기 (1회 제공량 기준)
+async function readLabelPhoto(file) {
+  if (!file) return;
+  toast('영양정보를 읽는 중… 10~30초');
+  try {
+    const data = await shrinkImage(file);
+    const prompt = `식품 포장지의 영양정보(영양성분표) 사진입니다. JSON으로만 답하세요: {"n":"제품 이름(사진에 있으면 브랜드 포함, 없으면 빈 문자열)","u":"1회 제공량 표기(예: 2스푼 (45g), 1봉 (120g), 1개 (60g))","k":1회 제공량 칼로리 정수,"p":1회 제공량 단백질 g (소수 첫째 자리까지)}
+규칙: '총 내용량당' 값이 아니라 1회 제공량(또는 1봉·1개·1병) 기준으로. 1회 제공량이 없고 100g(100ml)당만 있으면 u는 "100g"(또는 "100ml"). 숫자를 못 읽으면 0.`;
+    const j = JSON.parse((await aiGenerate([{ inlineData: { mimeType: 'image/jpeg', data } }, { text: prompt }], { timeout: 90000 })) || '{}');
+    const set = (id, v, keep) => { const el = document.getElementById(id); if (el && v != null && v !== '' && !(keep && el.value)) el.value = v; };
+    const det = document.querySelector('details.custom'); if (det) det.open = true;
+    set('cuN', String(j.n || '').trim(), true);
+    if (+j.k > 0) set('cuK', Math.round(+j.k));
+    if (+j.p >= 0 && +j.k > 0) set('cuP', Math.round(+j.p * 10) / 10);
+    set('cuU', String(j.u || '').trim());
+    if (typeof renderEst === 'function') renderEst();
+    toast(+j.k > 0 ? `읽었어요 · ${Math.round(+j.k)}kcal · 단백질 ${Math.round(+j.p * 10) / 10}g · 확인 후 담기` : '숫자를 못 읽었어요. 영양정보 표가 화면에 꽉 차게 다시 찍어 주세요');
+  } catch (e) { toast((e && e.message) || '영양정보를 읽지 못했어요'); }
+}
+document.addEventListener('change', e => { if (e.target && e.target.id === 'cuPhoto') { const f = e.target.files[0]; e.target.value = ''; readLabelPhoto(f); } });
 
 function cafeCard() {
   const on = !!state.settings.cafeOn;
@@ -827,7 +858,8 @@ function renderSheet() {
     <div class="sh-list" id="fList">${sheetList()}</div>
     <details class="custom" ${sh.custom ? 'open' : ''}>
       <summary>${ic('plus')}목록에 없는 음식 직접 입력 · 칼로리 자동 계산</summary>
-      <button class="btn wide cu-bar" data-act="f-barcode">${ic('target')}바코드로 제품 찾기</button>
+      <div class="cu-bars"><button class="btn cu-bar" data-act="f-barcode">${ic('target')}바코드로 찾기</button>${aiKey() ? `<label class="btn cu-bar">${ic('copy')}영양정보 사진으로 읽기<input type="file" id="cuPhoto" accept="image/*" hidden></label>` : `<button class="btn cu-bar" data-act="f-label-nokey">${ic('copy')}영양정보 사진으로 읽기</button>`}</div>
+      ${ui.lastBc ? `<p class="hint">바코드 ${esc(ui.lastBc)} · 내 음식으로 저장하면 다음부터 이 바코드로 바로 찾아요</p>` : ''}
       <div class="cu-grid">
         <label class="field"><span>이름</span><input id="cuN" type="text" placeholder="예: 엄마표 김치볶음밥"></label>
         <label class="field cu-ing"><span>재료 (선택 · 쉼표나 줄바꿈으로 구분)</span><textarea id="cuI" rows="2" placeholder="예: 밥 1공기, 계란 2개, 스팸 50g, 김치 1접시"></textarea></label>
@@ -1034,7 +1066,8 @@ document.addEventListener('click', e => {
       p = isNum(p) && p >= 0 ? p : 0;
       if (document.getElementById('cuS').checked) {
         const id = 'my' + Date.now().toString(36);
-        myFoods().push({ id, n, u, k, p, c: '내 음식', s: 0.5, mine: true, a: ing.replace(/\s+/g, ' '), est: !isNum(typedK) && e ? e.from : undefined });
+        myFoods().push(Object.assign({ id, n, u, k, p, c: '내 음식', s: 0.5, mine: true, a: ing.replace(/\s+/g, ' '), est: !isNum(typedK) && e ? e.from : undefined }, ui.lastBc ? { bc: ui.lastBc } : {}));
+        ui.lastBc = null;
         ui.sheet.pend.push({ f: id, q: 1 });
         save();
       } else ui.sheet.pend.push({ n, k, p, q: 1 });
@@ -1055,8 +1088,12 @@ document.addEventListener('click', e => {
     case 'f-ai-key': {
       const k = ((document.getElementById('aiKey') || {}).value || '').trim();
       if (k.length < 20) { toast('키를 확인해 주세요'); return; }
-      setAiKey(k); toast('키를 이 폰에 저장했어요'); return render();
+      setAiKey(k); render(); toast('키를 저장했어요 · 연결 확인 중…');
+      aiGenerate([{ text: 'Reply with just: ok' }], { json: false, timeout: 30000 }).then(() => toast('키 정상 · Gemini 연결 확인 완료')).catch(err => toast((err && err.message) || '키 확인 실패'));
+      return;
     }
+    case 'f-ai-test': toast('Gemini 연결 확인 중…'); aiGenerate([{ text: 'Reply with just: ok' }], { json: false, timeout: 30000 }).then(() => toast('키 정상 · Gemini 연결 확인 완료')).catch(err => toast((err && err.message) || '키 확인 실패')); return;
+    case 'f-label-nokey': toast('설정 → 회사 급식을 켜고 Gemini API 키를 넣으면 영양정보 사진을 읽을 수 있어요'); return;
     case 'f-ai-key-del': if (confirm('이 폰에 저장한 Gemini 키를 지울까요?')) { setAiKey(''); render(); } return;
     case 'f-cafe-meal': ui.cafeMeal = b.dataset.v; return render();
     case 'f-rice': {

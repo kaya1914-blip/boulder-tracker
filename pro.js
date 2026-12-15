@@ -385,11 +385,16 @@ function protectBox() {
 // ---------- 바코드로 음식 찾기 (Open Food Facts 공개 DB) ----------
 async function lookupBarcode(code) {
   if (!/^\d{8,14}$/.test(code)) { toast('바코드 숫자를 확인해 주세요'); return; }
+  // 전에 이 바코드로 저장한 내 음식이 있으면 바로 담기
+  const mine = myFoods().find(f => f.bc === code);
+  if (mine && ui.sheet) { ui.sheet.pend.push({ f: mine.id, q: 1 }); refreshSheet(); toast(`${mine.n} 담음 · 완료를 누르면 들어가요`); return; }
+  ui.lastBc = code;
+  const det0 = document.querySelector('details.custom'); if (det0) det0.open = true;
   toast('제품을 찾는 중…');
   try {
     const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_ko,brands,nutriments,serving_size,quantity`);
     const j = await r.json(), p = j && j.product;
-    if (!p || j.status !== 1) { toast('이 바코드 제품이 공개 DB에 없습니다. 포장지 값을 직접 넣어 주세요'); return; }
+    if (!p || j.status !== 1) { if (ui.sheet) refreshSheet(); toast(`공개 DB에 없는 제품이에요 (한국 제품은 대부분 없음) · ${aiKey() ? '"영양정보 사진으로 읽기"를 누르거나 ' : ''}포장지 값을 넣어 담으면 다음부터 이 바코드로 바로 찾아요`); return; }
     const n = p.nutriments || {}, srv = isNum(n['energy-kcal_serving']);
     const k = srv ? n['energy-kcal_serving'] : n['energy-kcal_100g'], pr = srv ? n.proteins_serving : n.proteins_100g;
     const set = (id, v) => { const e = document.getElementById(id); if (e && v != null) e.value = v; };
@@ -400,7 +405,7 @@ async function lookupBarcode(code) {
     set('cuU', srv ? (p.serving_size || '1회 제공량') : '100g');
     if (typeof renderEst === 'function') renderEst();
     toast(isNum(k) ? '제품을 찾았어요 · 확인 후 담기' : '제품은 찾았지만 칼로리 정보가 없습니다');
-  } catch (e) { toast('인터넷 연결을 확인해 주세요'); }
+  } catch (e) { if (ui.sheet) refreshSheet(); toast('제품 DB에 연결하지 못했어요 · 포장지 값을 직접 넣어 주세요'); }
 }
 async function scanBarcode() {
   if (!('BarcodeDetector' in window) || !navigator.mediaDevices) {
