@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <!-- 이 앱의 파일만 실행하고, 정해 둔 곳(사진 읽기·바코드 검색·글꼴)과만 통신하게 막음 → 이상한 코드가 섞여도 실행·키 유출이 안 되게 -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com https://world.openfoodfacts.org; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>볼더링 트래커</title>
+  <meta name="description" content="볼더링 트레이닝·식단 트래커">
+  <meta name="theme-color" content="#0A0B0D">
+  <meta name="color-scheme" content="dark light">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="볼더링">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="boot.js"></script>
+</head>
+<body>
+  <main id="main" class="wrap"></main>
+  <nav class="tabbar" aria-label="화면">
+    <button data-act="tab" data-tab="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z"/></svg><span>운동</span></button>
+    <button data-act="tab" data-tab="diet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v8a2 2 0 0 0 2 2v8M5 3v5a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V3M17 21V3c-2 1.5-3 4-3 7v4h3"/></svg><span>식단</span></button>
+    <button class="tab-fab" data-act="tab" data-tab="timer" aria-label="타이머"><span class="fab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 2M9.5 2h5"/></svg></span><span>타이머</span></button>
+    <button data-act="tab" data-tab="record"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm2 8h8M8 15h8M8 7h5"/></svg><span>기록</span></button>
+    <button data-act="tab" data-tab="week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 16l4-5 3 3 5-7"/></svg><span>주간</span></button>
+  </nav>
+  <div id="focus" class="focus" hidden></div>
+  <div id="sheet" class="sheet" hidden></div>
+  <div id="guide" class="sheet guide" hidden></div>
+  <div id="runner" class="runner" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="plan.js"></script>
+  <script src="foods.js"></script>
+  <script src="app.js"></script>
+  <script src="engine.js"></script>
+  <script src="pro.js"></script>
+  <script src="food.js"></script>
+  <script src="guide.js"></script>
+  <script src="timer.js"></script>
+  <script src="voice.js"></script>
+</body>
+</html>

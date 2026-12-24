@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>엔진 검사</title>
+  <style>
+    body { font: 14px/1.5 system-ui, sans-serif; margin: 16px; background: #fff; color: #111; }
+    li.ok::marker { content: '✓ '; color: #1a7f37; } li.bad { color: #c00; } li.bad::marker { content: '✗ '; }
+    small { color: #666; }
+  </style>
+  <script>window.BT_TEST = true;</script>
+</head>
+<body>
+  <h1>훈련·식단 엔진 검사</h1>
+  <p id="sum"></p>
+  <ul id="out"></ul>
+  <main id="main" hidden></main><div id="focus" hidden></div><div id="sheet" hidden></div><div id="guide" hidden></div><div id="runner" hidden></div><div id="toast"></div>
+  <script src="plan.js"></script>
+  <script src="foods.js"></script>
+  <script src="app.js"></script>
+  <script src="engine.js"></script>
+  <script src="pro.js"></script>
+  <script src="food.js"></script>
+  <script src="guide.js"></script>
+  <script src="timer.js"></script>
+  <script src="voice.js"></script>
+  <script>
+  // 규칙을 고친 뒤 이 페이지를 열어 모두 ✓인지 확인하세요. 실제 기록은 읽거나 쓰지 않습니다.
+  const res = [];
+  const check = (name, ok, got) => res.push({ name, ok: !!ok, got });
+  // 상황마다 빈 상태에서 시작
+  function scene(days, settings = {}) {
+    state = normalize({ v: 1, settings: Object.assign({ level: 4, track: 'up', startDate: '2026-11-02', sex: 'm', age: 30, heightCm: 172 }, settings), days: JSON.parse(JSON.stringify(days)), weeks: {}, meta: {}, timer: {} });
+  }
+  const NON_FINGER = ['homeA', 'homeB', 'rest'];
+  let vd;
+
+  scene({ '2026-11-14': { session: 'rest' }, '2026-11-15': { session: 'volume', dur: 180, rpe: 8.5 } });
+  let r = recommend('2026-11-16');
+  check('3시간 RPE 8.5 볼륨 다음 날 → 손가락 안 쓰는 운동/휴식', NON_FINGER.includes(r.id), r.id + ' · ' + r.why);
+  r = recommend('2026-11-17');
+  check('그다음 날(48시간) → 고강도 가능', r.id === 'limit', r.id + ' · ' + r.why);
+
+  scene({ '2026-11-16': { finger: true } });
+  r = recommend('2026-11-16');
+  check('손가락 통증(예전 기록 true = 중간) → 손가락 안 쓰는 운동/휴식', NON_FINGER.includes(r.id), r.id);
+
+  // 몸 상태 정도: 조금 · 중간 · 많이
+  check('예전 기록 true는 중간(2)', lvOf(true) === 2 && lvOf(undefined) === 0 && lvOf(3) === 3);
+  scene({ '2026-11-16': { finger: 1 } });
+  r = recommend('2026-11-16');
+  check('손가락 조금 → 고강도는 막고 볼륨은 가능 + 주의 문구', r.id === 'volume' && /손가락 조금/.test(r.why), r.id + ' · ' + r.why);
+  scene({ '2026-11-16': { finger: 3 } });
+  r = recommend('2026-11-16');
+  check('손가락 많이 → 코어·모빌리티 또는 휴식 + 진료 안내', ['homeB', 'rest'].includes(r.id) && /진료/.test(r.why), r.id + ' · ' + r.why);
+  const sc = l => { scene({ '2026-11-16': { finger: l } }); return readiness('2026-11-16').score; };
+  check('통증이 심할수록 컨디션 점수 낮음', sc(1) > sc(2) && sc(2) > sc(3), [sc(1), sc(2), sc(3)].join(' > '));
+  scene({ '2026-11-16': { sick: 1 } });
+  r = recommend('2026-11-16');
+  check('아픔 조금 → 휴식 강제 아님 · 고강도 아님', r.id !== 'rest' && !isHigh(r.id), r.id + ' · ' + r.why);
+  scene({ '2026-11-16': { sick: 3 } });
+  check('아픔 많이 → 휴식', recommend('2026-11-16').id === 'rest');
+  scene({ '2026-11-16': { finger: 1 }, '2026-11-17': { finger: 3, elbow: 1 } }, { startDate: '2026-11-16' });
+  vd = verdict('2026-11-16');
+  check('주간 판정: 가장 심한 정도 · 많이면 진료 안내', vd.cards.some(c => /손가락 통증 기록 · 가장 심할 때 많이/.test(c.t) && /진료/.test(c.b)) && vd.cards.some(c => /팔꿈치 .* 조금/.test(c.t)), vd.cards.map(c => c.t).join(' / '));
+  check('리포트에 정도 표시', /손가락 통증\(많이\), 팔꿈치 통증\(조금\)/.test(buildReport('2026-11-16')));
+  check('팔꿈치 조금 → 풀업 빼지 않고 1세트 줄이기', (() => { const p = getSteps('homeC', '2026-11-17').find(x => x.tag === 'pull'); return p && !p.skip && /1세트 줄여/.test(p.note || ''); })());
+
+  scene({ '2026-11-16': { session: 'homeA' }, '2026-11-17': { session: 'homeB' }, '2026-11-18': { session: 'volume', dur: 90, rpe: 5 } });
+  r = recommend('2026-11-19');
+  check('3일 연속 운동 → 휴식', r.id === 'rest', r.id + ' · ' + r.why);
+
+  scene({ '2026-11-16': { sleep: 4.5, finger: true, weak: true } });
+  let rd = readiness('2026-11-16');
+  check('수면 4.5h + 통증 + 힘 떨어짐 → 컨디션 40 미만', rd.score < 40, rd.score + ' ' + rd.why.join(', '));
+  scene({ '2026-11-16': { sleep: 8 } });
+  rd = readiness('2026-11-16');
+  check('푹 잔 휴식 다음 날 → 컨디션 80 이상', rd.score >= 80, rd.score);
+
+  scene({ '2026-11-15': { session: 'volume', dur: 90, rpe: 5 } }, { track: 'new' });
+  r = recommend('2026-11-16');
+  check('입문: 가벼운 암장 다음 날도 암장 안 함', !usesFingers(r.id), r.id + ' · ' + r.why);
+  scene({ '2026-11-15': { session: 'volume', dur: 90, rpe: 5 } }, { track: 'up' });
+  r = recommend('2026-11-16');
+  check('레벨업: 가벼운 암장 다음 날은 손가락 운동 가능', usesFingers(r.id) || r.id === 'homeA' || r.id === 'homeB', r.id);
+
+  scene({}, { track: 'ret', startDate: '2026-11-16' });
+  r = recommend('2026-11-16');
+  check('복귀 1주차: 한계 대신 볼륨', r.id !== 'limit', r.id + ' · ' + r.why);
+  check('복귀 초기: 행보드 한 단계 낮춤', /복귀 초기/.test(hangFor('2026-11-23').text || ''), hangFor('2026-11-23').text);
+
+  scene({});
+  let b = benchOf({ bw: 70, hang: 14, pull: 28 });
+  check('체중 70 · 행보드 +14kg = 120% → V4~5', b.vh >= 4 && b.vh < 5.5, b.hangPct.toFixed(0) + '% → V' + b.vh.toFixed(1));
+  check('풀업 +28kg = 140% → V6 근처', b.vp >= 5.5 && b.vp < 7, b.pullPct.toFixed(0) + '% → V' + b.vp.toFixed(1));
+  b = benchOf({ bw: 70, reps: 12 });
+  check('맨몸 풀업 12회 → 1회 최대 약 140%', Math.abs(b.pullPct - 140) < 1, b.pullPct.toFixed(1));
+  { const b14 = benchOf({ bw: 70, hang: 0, board: 'bm2000-14', reps: 10 }); check('BM2000 14mm 측정은 등급 추정에서 빠짐 (풀업만 반영)', b14.vh === null && isNum(b14.vp) && b14.v === b14.vp, JSON.stringify({ vh: b14.vh, v: b14.v })); }
+  { const b20 = benchOf({ bw: 70, hang: 13, board: 'bm1000-20' }); check('BM1000 20mm 측정은 등급 추정', isNum(b20.vh)); }
+  { const r = benchOf({ bw: 70, hang: 0, hangSec: 30, pull: 0, reps: 10, board: 'bm1000-20' }); check('맨몸 30초·추가무게 0 → 10초 최대 약 129% (시간 환산 사용)', r.hangFrom === 'sec' && Math.abs(r.hangPct - 129) < 0.5, r.hangPct.toFixed(1)); check('풀업 추가무게 0 + 맨몸 10회 → 횟수 환산 약 133%', r.pullFrom === 'reps' && Math.abs(r.pullPct - 133.3) < 0.5, r.pullPct.toFixed(1)); }
+  { const r = benchOf({ bw: 70, hang: 20, hangSec: 15, board: 'bm1000-20' }); check('추가무게 기록이 더 높으면 그걸 사용', r.hangFrom === 'weight' && Math.abs(r.hangPct - 128.6) < 0.5, r.hangPct.toFixed(1)); }
+  check('Rohmert: 10초 버티면 10초 최대 = 100%', Math.abs(hangPctFromSec(10) - 100) < 0.5, hangPctFromSec(10).toFixed(1));
+  { const bs = benchOf({ bw: 70, hangSec: 12, board: 'bm2000-14' }); check('맨몸 매달리기 시간만 있어도 측정 저장 가능 (등급 추정 없음)', bs && bs.vh === null && bs.v === null); }
+  check('힘 V6 · 완등 V3 → 기술이 제한 요인', diagnose({ v: 6 }, 3).k === 'tech');
+  check('힘 V2 · 완등 V5 → 힘이 제한 요인', diagnose({ v: 2 }, 5).k === 'str');
+
+  scene({ '2026-11-10': { session: 'limit', rec: 'rest' }, '2026-11-11': { finger: true } });
+  const os = overrideStats('2026-11-16');
+  check('쉬라는 날 고강도 → 다음 날 통증 감지', os.risky === 1 && os.painAfter === 1, JSON.stringify(os));
+
+  const ing = parseIngredients('밥 1공기, 계란 2개, 스팸 50g');
+  check('재료 계산: 밥 310 + 생계란 150 + 스팸 160 = 620kcal', ing.k === 620, ing.k);
+  check('이름 추정: 엄마표 김치볶음밥 → 김치볶음밥', (estimateFood('엄마표 김치볶음밥') || {}).n === '김치볶음밥');
+  check('모든 음식 0.5인분 단위', FOODS.every(f => f.s === 0.5));
+  check('음식 id 중복 없음', new Set(FOODS.map(f => f.id)).size === FOODS.length, FOODS.length + '개');
+
+  scene({ '2026-11-16': { weight: 70 } }, { inbodyBmr: 1650, bodyFat: 15 });
+  check('인바디 기초대사량이 있으면 그 값 사용', autoTargets('2026-11-16').bmrVal === 1650, autoTargets('2026-11-16').src);
+  scene({ '2026-11-16': { weight: 70 } }, { bodyFat: 15 });
+  check('체지방률만 있으면 제지방량 계산 (370+21.6×59.5=1655)', autoTargets('2026-11-16').bmrVal === 1655, autoTargets('2026-11-16').bmrVal);
+  scene({ '2026-11-16': { weight: 70 } });
+  check('인바디 없으면 나이·키·체중 계산', autoTargets('2026-11-16').src === 'mifflin', autoTargets('2026-11-16').bmrVal);
+
+  const pp = parseProblems('무등산\n슬랩 왕, V3\n크림프\tV5-6\n불암산, 모서리, VB\n아레트 V4\n이름만', '');
+  check('붙여넣기: 지역 머리글·탭·VB·쉼표 없는 등급', pp.length === 4 && pp[0].area === '무등산' && pp[1].v === 5 && pp[2].area === '불암산' && pp[2].v === 0 && pp[3].name === '아레트' && pp[3].area === '무등산' && pp[3].v === 4, JSON.stringify(pp));
+
+  // 식단 판정: 적은 그대로 평균
+  const lunch = { l: [{ f: 'rice', q: 1 }, { f: 'egg', q: 1 }] };
+  scene({ '2026-11-09': { weight: 72, session: 'limit', food: lunch }, '2026-11-11': { weight: 71.7, food: lunch }, '2026-11-13': { weight: 71.4, session: 'volume', food: lunch }, '2026-11-15': { food: lunch } }, { startWeight: 72, targetWeight: 69.5, goal: 'cut' });
+  vd = verdict('2026-11-09');
+  check('식단: 적은 기록 그대로 단백질 부족 경고 + 다음 주 식단 반영', vd.flags.protein && vd.cards.some(c => c.lv === 'warn' && /단백질 부족/.test(c.t)), vd.cards.map(c => c.t).join(' / '));
+  check('암장 날 칼로리 부족 경고', vd.cards.some(c => c.lv === 'warn' && /암장 날 칼로리 부족/.test(c.t)));
+  check('지난주 기록 없어도 이번 주 체중 흐름 표시', vd.cards.some(c => c.t === '이번 주 체중 흐름'));
+  check('경고가 있으면 조정 없음 안 나옴', !vd.cards.some(c => c.t === '조정 없음'));
+  const rp = buildReport('2026-11-09');
+  check('리포트: 운동량 열·식단 요약', /[|] 운동량 [|]/.test(rp) && /식단 기록 4일 · 평균 단백질/.test(rp), rp.split('\n').find(l => l.startsWith('| 11/9')));
+
+  // 아픈 날 · 아주 적게 먹은 날 · 오늘은 식단 평균에서 제외
+  scene({ '2026-11-16': { sick: true } });
+  check('아픈 날 → 휴식', recommend('2026-11-16').id === 'rest', recommend('2026-11-16').why);
+  check('아픈 날 컨디션 점수 60 미만', readiness('2026-11-16').score < 60, readiness('2026-11-16').score);
+  r = recommend('2026-11-17');
+  check('아픈 다음 날 → 고강도 아님', !['limit', 'strength'].includes(r.id), r.id + ' · ' + r.why);
+  const porridge = { b: [{ f: 'jeonbokjuk', q: 1 }], d: [{ f: 'jeonbokjuk', q: 1 }] };
+  scene({ '2026-11-10': { sick: true, food: porridge }, '2026-11-11': { food: porridge }, '2026-11-12': { food: porridge } });
+  vd = verdict('2026-11-09');
+  check('하루 1000kcal 미만 2일 이상 → 경고 + 아픈 날 안내', vd.cards.some(c => c.lv === 'warn' && /1000kcal 미만 3일/.test(c.t) && /아픈 날이 포함/.test(c.b)) && vd.cards.some(c => /아픈 날 1일/.test(c.t)), vd.cards.map(c => c.t).join(' / '));
+  const td = todayStr(), tm = mondayOf(td);
+  scene({ [td]: { food: { b: [{ f: 'egg', q: 1 }] } } });
+  check('오늘(아직 안 끝난 날)은 식단 평균에서 제외', weekStats(tm).diet.logged === 0, weekStats(tm).diet.logged);
+  check('초성 검색: ㄷㄱㅅ → 닭가슴살', searchFoods('ㄷㄱㅅ').slice(0, 3).some(f => /닭가슴살/.test(f.n)), searchFoods('ㄷㄱㅅ').slice(0, 3).map(f => f.n).join(', '));
+  check('줄임 검색: 김볶 → 김치볶음밥', searchFoods('김볶').slice(0, 3).some(f => f.n === '김치볶음밥'), searchFoods('김볶').slice(0, 3).map(f => f.n).join(', '));
+  check('음식 1200개 이상 · 편의점·재료 분류', FOODS.length >= 1200 && FOODS.some(f => f.c === '편의점') && FOODS.some(f => f.c === '재료·양념'), FOODS.length + '개');
+
+  // 내 운동 기구: 덤벨 1·2·5kg, 철봉 없음
+  scene({}, { equip: { bar: false, db: [1, 2, 5] } });
+  const st = (sid, id) => (getSteps(sid, '2026-11-17').find(x => x.id === id) || {}).t || '';
+  check('철봉 없음: 행잉 레그레이즈 → 바닥 레그레이즈', /바닥 레그레이즈|리버스 크런치|V업/.test(st('homeA', 'll')), st('homeA', 'll'));
+  check('철봉 없음: 데드행 → 광배 스트레칭', /차일드 포즈/.test(st('homeB', 'dh')), st('homeB', 'dh'));
+  check('철봉 없음: 풀업 → 원암 덤벨 로우 5kg', /원암 덤벨 로우/.test(st('homeC', 'p')) && /5kg/.test((getSteps('homeC', '2026-11-17').find(x => x.id === 'p') || {}).d), st('homeC', 'p'));
+  check('외회전 1kg · 회내회외 2kg · 리버스 리스트컬 5kg', /1kg/.test(getSteps('homeA', '2026-11-17').find(x => x.id === 'er').d) && /2kg/.test(getSteps('homeA', '2026-11-17').find(x => x.id === 'pr').d) && /5kg/.test(getSteps('homeA', '2026-11-17').find(x => x.id === 'rc').d));
+  check('남은 {kg} 표시 없음', ['homeA', 'homeB', 'homeC'].every(sid => getSteps(sid, '2026-11-17').every(x => !/\{kg\}/.test(x.t + x.d))));
+  scene({}, { equip: { bar: true, hangboard: true, band: true, db: [1, 2, 5] } });
+  check('행보드 있음: 집 C에 행보드 세트', getSteps('homeC', '2026-11-17').some(x => x.id === 'h'), getSteps('homeC', '2026-11-17').map(x => x.id).join(','));
+  check('밴드 있음: 워밍업에 밴드 풀어파트', /밴드 풀어파트/.test((getSteps('homeA', '2026-11-17').find(x => x.id === 'w') || {}).d));
+  scene({}, { level: 0, equip: { bar: true, band: true, db: [5] } });
+  check('입문 + 밴드: 밴드 보조 풀업', /밴드 보조 풀업/.test(st('homeC', 'p')), st('homeC', 'p'));
+  scene({});
+  check('기구 설정 전: 기존대로 풀업, 행보드 단계 없음', /풀업/.test(st('homeC', 'p')) && !/로우/.test(st('homeC', 'p')) && !getSteps('homeC', '2026-11-17').some(x => x.id === 'h'), st('homeC', 'p'));
+
+  // 식단: 암장 날 끼니는 사람마다 설정 (기본 = 운동 전 간식 있음 · '어려움' = 운동 중 마시는 것)
+  scene({ '2026-11-16': { weight: 70, session: 'volume' } }, { goal: 'cut', startWeight: 72, targetWeight: 69.5 });
+  let gs = slotsFor('2026-11-16').map(x => x.id);
+  check('기본 설정: 운동 전 간식 칸 그대로 (다른 사용자 영향 없음)', gs.includes('e') && gs.includes('n'), gs.join(','));
+  state.settings.preMeal = 'no';
+  gs = slotsFor('2026-11-16').map(x => x.id);
+  check('운동 전 식사 어려움: 운동 전 칸 없음 · 운동 중 마시는 칸 있음', !gs.includes('e') && !gs.includes('n') && gs.includes('i'), gs.join(','));
+  check('단백질 목표: 70kg 감량 → 105g (1.5g/kg)', targets('2026-11-16').protein === 105, targets('2026-11-16').protein);
+  scene({ '2026-11-16': { session: 'volume', food: { e: [{ f: 'egg', q: 2 }] } } }, { preMeal: 'no' });
+  check('예전 기록의 운동 전 칸은 기록이 있으면 그대로 보임', slotsFor('2026-11-16').some(x => x.id === 'e' && /운동 1~1.5시간 전/.test(x.t)));
+  const lunch2 = { l: [{ f: 'sides', q: 1 }, { f: 'rice', q: 1 }] };
+  scene({ '2026-11-09': { weight: 72, food: lunch2 }, '2026-11-10': { weight: 72, food: lunch2 }, '2026-11-11': { weight: 72, food: lunch2 } }, { goal: 'cut', startWeight: 72, targetWeight: 69.5 });
+  vd = verdict('2026-11-09');
+  check('단백질 부족 → 지난주 평균 + 20g 단계 목표', vd.flags.proteinStep === 50, vd.flags.protein + ' → ' + vd.flags.proteinStep);
+
+  // 회사 급식 붙여넣기
+  const cp = parseCafe('# 이번 주 점심\n월: 물만두국, 콩나물제육볶음 300/19, 참나물무침\n화 황태해장국, 단호박카레라이스 550/12\n11/26 (수)\n어묵국\n목살구이', '2026-11-23');
+  const cd = cp.days;
+  check('급식: 요일 줄·날짜 머리글·여러 줄 반찬', Object.keys(cd).sort().join(',') === '2026-11-23,2026-11-24,2026-11-26' && cd['2026-11-26'].some(x => x.n === '목살구이'), JSON.stringify(Object.keys(cd)));
+  check('급식: 칼로리/단백질 숫자 그대로 · 없으면 DB 추정', cd['2026-11-23'].some(x => x.n === '콩나물제육볶음' && x.k === 300 && x.p === 19) && cd['2026-11-23'].some(x => x.n === '물만두국' && x.k > 0), JSON.stringify(cd['2026-11-23']));
+  check('급식: 밥 자동 추가 · 카레라이스 날은 안 넣음', cd['2026-11-23'][0].rice && cd['2026-11-23'][0].auto && !cd['2026-11-24'].some(x => x.auto));
+  check('급식: "목살구이"를 목요일로 착각하지 않음', !cd['2026-11-27']);
+  check('급식 추정: 콩나물제육볶음은 나물이 아니라 고기 · 나물무침은 가볍게', cafeGuess('콩나물제육볶음').how === '고기' && cafeGuess('참나물유자청무침').k <= 60 && cafeGuess('생선까스').k <= 350, JSON.stringify([cafeGuess('콩나물제육볶음'), cafeGuess('참나물유자청무침'), cafeGuess('생선까스')]));
+  scene({ '2026-11-23': { session: 'volume' } }, { cafeOn: true });
+  state.cafe = cd;
+  let ln = slotsFor('2026-11-23').find(x => x.id === 'l');
+  check('급식 켜면 점심 추천 = 그날 메뉴 (밥은 그날 밥 양)', ln.cafe && /회사 급식/.test(ln.t) && sugItems(ln.sug).some(it => it.n === '콩나물제육볶음' && it.k === 300) && sugItems(ln.sug).find(it => /^밥/.test(it.n)).q === riceQty('2026-11-23'), JSON.stringify(ln.sug));
+  check('급식 메뉴 한 번에 기록하면 칼로리·단백질 계산', (() => { dayW('2026-11-23').food = { l: sugItems(ln.sug) }; return foodTotals('2026-11-23').p >= 19; })());
+  state.settings.cafeOn = false;
+  ln = slotsFor('2026-11-24').find(x => x.id === 'l');
+  check('급식 끄면 지금처럼 직접 입력 추천', !ln.cafe && Array.isArray(ln.sug[0]));
+
+  // 집 운동 순서·방법
+  scene({});
+  const aIds = getSteps('homeA', '2026-11-17').map(x => x.id), PUSH = ['pk', 'pu', 'ts'];
+  check('집 A: 밀기 운동끼리 붙어 있지 않음 (파이크 → Y·T·W → 푸시업)', aIds.every((id, k) => !(PUSH.includes(id) && PUSH.includes(aIds[k + 1]))) && aIds.indexOf('pk') < aIds.indexOf('yt') && aIds.indexOf('yt') < aIds.indexOf('pu'), aIds.join(','));
+  check('집 A: 손가락 쉬는 날 운동이라 매달리는 운동 없음', getSteps('homeA', '2026-11-17').every(x => !/행잉|매달|데드행|토투바/.test(x.t)), getSteps('homeA', '2026-11-17').map(x => x.t).join(' / '));
+  scene({ '2026-11-17': { finger: 1 } }, { equip: { bar: true, db: [5] } });
+  check('손가락 아픈 주: 집 B 데드행 → 광배 스트레칭 (철봉 있어도)', /차일드 포즈/.test(getSteps('homeB', '2026-11-18').find(x => x.id === 'dh').t) && guideKeys('homeB', 'dh', '2026-11-18')[0] === 'lat_stretch');
+
+  // 처방이 '초'인 내리기는 실제 초 · 불러온 자료 거르기
+  {
+    const ng = buildPhases({ kind: 'tempo', title: '5초 네거티브 풀업', tempo: [['내리기', 5], ['다시 올라가기', 4]], reps: 2, sets: 1, beat: 1.6 });
+    const n3 = buildPhases({ kind: 'tempo', title: '3초 네거티브 풀업', tempo: [['내리기', 3], ['다시 올라가기', 4]], reps: 2, sets: 1, beat: 1.6 });
+    check('템포: "N초 네거티브"의 내리기는 속도와 상관없이 실제 초', ng[1].d === 5 && n3[1].d === 3 && ng[2].d === 6.4, `${ng[1].d} ${n3[1].d} ${ng[2].d}`);
+    const bad = '"><img src=x onerror=alert(1)>';
+    const n = normalize({ days: { '2026-11-18': { weight: 70, sends: { 갈색: bad, 보라: '4' }, brown: bad, hangLog: [{ sets: bad, title: 'ok' }] }, [bad]: {}, '2026-13-99': {} },
+      settings: { startDate: bad, targetDate: '2026-99-01' }, weeks: { x: { hold: 1 } }, timer: { hang: { work: bad, reps: 1, sets: 1 }, interval: { work: 10, reps: 1, sets: 1e9 } } });
+    check('불러오기: 날짜·숫자 자리에 다른 값이 있으면 걸러 냄', Object.keys(n.days).join() === '2026-11-18' && n.days['2026-11-18'].sends.보라 === 4 && !JSON.stringify(n).includes('onerror') && isDay(n.settings.startDate) && isDay(n.settings.targetDate) && !Object.keys(n.weeks).length && !n.timer.hang && !n.timer.interval, JSON.stringify(n.days));
+    const ok = { days: { '2026-11-18': { weight: 70, session: 'homeA', checks: { p: true, k: true }, food: { l: [{ n: '밥', k: 300, p: 5, u: '1', q: 1 }] }, white: '흰색 5번째 홀드' } }, weeks: { '2026-11-16': { busy: true } }, cafe: { '2026-11-18': [{ n: '제육', k: 300, p: 20 }] } };
+    const back = normalize(JSON.parse(JSON.stringify(ok)));
+    check('불러오기: 정상 기록은 그대로', ['days', 'weeks', 'cafe'].every(k => JSON.stringify(back[k]) === JSON.stringify(ok[k])));
+  }
+  // 술 마신 다음 날 · 8주 이후
+  {
+    const dr = q => ({ '2026-11-17': { session: 'rest', food: { d: [{ n: '소주', k: 400, p: 0, u: '1병', q }] } }, '2026-11-18': { sleep: 7 } });
+    scene(dr(0)); const r0 = recommend('2026-11-18');
+    scene(dr(2)); const r2 = recommend('2026-11-18');
+    check('술 2병 마신 다음 날: 고강도 추천 안 함 · 컨디션 점수 내려감', r0.canHigh && !r2.canHigh && !isHigh(r2.id) && r2.rd.score <= r0.rd.score - 35, `${r0.id} ${r0.rd.score} → ${r2.id} ${r2.rd.score} · ${r2.why}`);
+    check('8주 뒤에도 4주마다 회복 주간 (9·13주)', [9, 13].every(w => weekCfg(w).recovery) && [8, 10, 11, 12].every(w => !weekCfg(w).recovery) && weekCfg(12).hang === 4);
+  }
+
+  // 템포 음성 · 연속 진행 · 영상
+  {
+    const pu = { kind: 'tempo', title: '푸시업', tempo: [['내리기', 3], ['정지', 1], ['올리기', 1]], reps: 3, sets: 2, setRest: 90, prep: 10, beat: 1.3 }, ph = buildPhases(pu);
+    const saidOf = l => l.filter(p => p.n).flatMap(p => (p.t === 'gap' ? [tempoCue(p, 0)] : Array.from({ length: p.n }, (_, k) => tempoCue(p, k))));
+    const one = saidOf(ph.filter(p => p.set === 1 && p.t !== 'setrest'));
+    check('템포: 내려·둘·셋·멈춤·올려 → 틈에서 "2회" · 마지막 회는 "마지막"', one.join(' ') === '내려 둘 셋 멈춤 올려 2회 내려 둘 셋 멈춤 올려 마지막 내려 둘 셋 멈춤 올려', one.join(' '));
+    check('템포: 한 박 1.3초 · 3박 내리기 3.9초 · 회차 사이 틈 1.56초', ph.find(p => p.lab === '내리기').d === 3.9 && ph.find(p => p.t === 'gap').d === 1.56 && ph[1].t === 'work');
+    const tap = buildPhases({ kind: 'tempo', tempo: [['왼손', 1], ['오른손', 1]], reps: 3, sets: 1, beat: 1.3 });
+    check('템포: 번갈아 하는 운동은 틈 없이 첫 박에 회차', !tap.some(p => p.t === 'gap') && saidOf(tap).join(' ') === '왼손 오른손 2회 오른손 3회 오른손', saidOf(tap).join(' '));
+    scene({});
+    startRun(pu); RUN.i = 1; RUN.end = performance.now() + 3900 / 2; setBeat(2);
+    const left = RUN.end - performance.now();
+    check('템포: 하는 중에 느리게 → 남은 구간 길이가 바로 바뀜 (진행 비율 유지)', T().beat === 2 && RUN.phases[1].d === 6 && Math.abs(left - 3000) < 60 && RUN.phases[0].d === 10 && RUN.phases.find(p => p.t === 'setrest').d === 90, `남은 ${Math.round(left)}ms`);
+    setBeat(9); const hi = T().beat; setBeat(0); check('템포: 속도 범위 0.8~2.5초', hi === 2.5 && T().beat === 0.8);
+    RUN.i = 1; jump(1); const j1 = RUN.phases[RUN.i]; jump(-1); const j2 = RUN.phases[RUN.i];
+    check('템포: 다음/이전 버튼은 한 회씩 이동', j1.rep === 2 && j1.seg === 0 && j2.rep === 1 && j2.seg === 0, `${j1.rep}회 → ${j2.rep}회`);
+    finishRun(true); closeRunner(); T().beat = 1.3;
+  }
+  scene({ '2026-11-17': { session: 'homeA' } });
+  const aSt = getSteps('homeA', '2026-11-17');
+  const wc = stepRunCfg('2026-11-17', aSt[0], true), pc = stepRunCfg('2026-11-17', aSt.find(x => x.id === 'pk'), true);
+  check('연속 진행: 워밍업 5분은 5분 카운트다운 · 운동은 템포 타이머', wc && wc.work === 300 && pc && pc.kind === 'tempo' && !stepRunCfg('2026-11-17', aSt[0], false), JSON.stringify([wc && wc.work, pc && pc.kind]));
+  startChain('2026-11-17', 1);
+  const c1 = RUN.cfg.title; finishRun(false);
+  const restCfg = RUN.cfg; finishRun(false);
+  const c2 = RUN.cfg.title;
+  check('연속 진행: 운동 끝 → 그 운동 휴식(90초) → 다음 운동 자동 시작 · 끝낸 단계 완료 표시', /파이크/.test(c1) && restCfg.chainRest && restCfg.work === 90 && /Y·T·W/.test(c2) && day('2026-11-17').checks.pk === true, [c1, restCfg.work, c2].join(' → '));
+  finishRun(true); closeRunner(); ui.focus = null;
+  check('영상: 내 레벨로 바뀐 운동 이름으로 검색', videoQuery('homeA', aSt.find(x => x.id === 'pu')) === '푸시업 자세' && !/kg/.test(videoQuery('homeA', aSt.find(x => x.id === 'rc'))) && /youtube\.com\/results/.test(videoBtn('homeA', aSt[0])), videoQuery('homeA', aSt.find(x => x.id === 'rc')));
+  scene({}, { level: 0 });
+  check('영상: 입문은 무릎 푸시업으로 검색', videoQuery('homeA', getSteps('homeA', '2026-11-17').find(x => x.id === 'pu')) === '무릎 푸시업 자세');
+  check('모든 운동 가이드에 영상 검색어', Object.keys(GUIDE).every(k => GUIDE_YT[k]), Object.keys(GUIDE).filter(k => !GUIDE_YT[k]).join(','));
+
+  // 고품질 녹음 음성: 앱이 하는 모든 말이 녹음 조각으로 조립되는지 (레벨 0~10 · 기구 조합 · 집 A/B/C)
+  {
+    const fakeV = { clips: Object.fromEntries(voiceVocab().map(k => [k, [0, 0.1]])) }, said = new Set();
+    const fixed = ['준비', '시작', '매달려', '휴식', '10초 남았어요', '절반', '일시정지', '셋', '둘', '하나', '마지막', '반대쪽', '전환', '완료. 수고했어요', '휴식 끝. 다시 시작하세요', '세션 완료. 수고했어요', `세트 휴식 ${durSpeak(150)}`, `라운드 휴식 ${durSpeak(240)}`];
+    fixed.forEach(t => said.add(t));
+    [{ bar: true, hangboard: true, band: true, db: [1, 2, 5] }, { bar: false, db: [5] }].forEach(eq => {
+      for (let lv = 0; lv <= 10; lv++) {
+        scene({ '2026-11-17': { session: 'homeA' } }, { level: lv, equip: eq });
+        ['homeA', 'homeB', 'homeC'].forEach(sid => {
+          const steps = getSteps(sid, '2026-11-17');
+          steps.forEach(st => {
+            said.add(`잘했어요. 휴식 ${durSpeak(st.rest ? Math.min(180, Math.max(30, st.rest)) : 20)}. 다음은 ${speakName(st.name || st.t.replace(/\s*\d+(?:~\d+)?\s*분.*$/, ''))}`);
+            const c = stepRunCfg('2026-11-17', st, true);
+            if (!c) return;
+            if (c.workLabel) said.add(c.workLabel + ' 시작');
+            if (c.kind !== 'tempo') return;
+            said.add(`준비. ${speakName(c.title)}${c.side ? '. 왼쪽' : ''}`);
+            buildPhases(c).forEach(p => {
+              if (p.t === 'work') for (let k = 0; k < p.n; k++) said.add(tempoCue(p, k));
+              else if (p.t === 'gap') said.add(tempoCue(p, 0));
+              else if (p.t === 'rest') said.add(p.note || '전환');
+              else if (p.t === 'setrest') said.add(`${p.set}세트 끝. 휴식 ${durSpeak(p.d)}`);
+            });
+          });
+        });
+      }
+    });
+    const miss = [...said].filter(t => !clipTokens(t, fakeV));
+    check('녹음 음성: 집 운동에서 하는 모든 말이 녹음 조각으로 조립됨', !miss.length, `${said.size}개 문장 · 빠진 것: ${miss.slice(0, 8).join(' / ')}`);
+    check('녹음 음성: "1분 30초"는 간격을 좁혀 이어 붙임', clipTokens('휴식 1분 30초', fakeV)[2].gap < 0.03 && clipTokens('휴식 1분 30초', fakeV)[1].gap >= 0.05);
+    check('녹음 음성: "1회"가 "10회" 앞부분으로 잘못 맞지 않음', JSON.stringify(clipTokens('10회 내려', fakeV).map(x => x.key)) === '["10회","내려"]' && durSpeak(90) === '1분 30초');
+  }
+
+  // 식단 입력 줄이기: 끼니 한 번에 · 남은 끼니 전부 · 매일 고정
+  scene({ '2026-11-23': { session: 'volume' } }, { preMeal: 'no', cafeOn: true, fixedMeals: { b: [{ f: 'juice', q: 1 }, { f: 'egg', q: 3 }] } });
+  state.cafe = { '2026-11-23': [{ n: '시락국', k: 70, p: 4, u: '1인분' }, { n: '돈육간장불고기', k: 300, p: 20, u: '1인분' }] };
+  let sl = slotsFor('2026-11-23');
+  check('고정한 아침이 추천 대신 나옴 · 점심은 급식', sl.find(x => x.id === 'b').fixed && sugItems(sl.find(x => x.id === 'b').sug).some(it => it.f === 'egg' && it.q === 3) && sl.find(x => x.id === 'l').cafe);
+  document.getElementById('main').innerHTML = dietCard('2026-11-23');
+  document.querySelector('[data-act="f-fill-all"]').click();
+  const fd = day('2026-11-23').food || {};
+  check('"남은 끼니 한 번에" → 추천이 있는 빈 끼니가 모두 채워짐 (기타·간식은 빈 채로)', ['b', 'l', 'i', 'a', 'd'].every(k => (fd[k] || []).length) && !(fd.o || []).length && fd.l.some(it => it.n === '돈육간장불고기'), Object.keys(fd).join(','));
+  render(); ui.openSlots = new Set(['2026-11-23:d']);
+  document.getElementById('main').innerHTML = dietCard('2026-11-23');
+  document.querySelector('[data-act="f-fix"][data-slot="d"]').click();
+  check('"매일 이대로" → 그 끼니 구성이 고정으로 저장', fixedMeals().d && sameItems(fixedMeals().d, day('2026-11-23').food.d));
+  ui.focus = null; ui.openSlots = new Set();
+
+  // 한 끼 밥 양 직접 정하기
+  scene({ '2026-11-23': { session: 'volume' } }, { riceBowl: 2 / 3, cafeOn: true });
+  state.cafe = { '2026-11-23': [{ n: '밥 (급식)', k: 310, p: 5.5, u: '1공기', rice: true }, { n: '돈육간장불고기', k: 300, p: 20 }] };
+  check('밥 양을 정하면 저녁 추천은 밥이 따로 붙는 메뉴만', Array.from({ length: 14 }, (_, i) => PLAN.dinners[dinnerDefault(addDays('2026-11-23', i))].rice).every(Boolean));
+  check('밥 ⅔공기로 정하면 점심 급식·저녁 추천 모두 ⅔공기', Math.abs(riceQty('2026-11-23') - 2 / 3) < 0.01 && Math.abs(cafeItems('2026-11-23').find(x => /^밥/.test(x.n)).q - 2 / 3) < 0.01 && /밥 ⅔공기 기준/.test(cafeDayLine('2026-11-23', state.cafe['2026-11-23'])));
+
+  // 설정 접기·순서 · 되돌리기
+  scene({}, { sex: 'm', age: 30, heightCm: 172, startWeight: 72 });
+  ui.tab = 'settings'; render();
+  const titles = [...document.querySelectorAll('#main > section.card .card-h h2')].map(h => h.textContent.trim());
+  check('설정: 식단 목표가 맨 위, 모든 카드가 접힘', titles[0] === '식단 목표' && [...document.querySelectorAll('#main > section.card')].every(c => c.classList.contains('folded')), titles.slice(0, 4).join(' / '));
+  document.querySelector('[data-act="set-fold"][data-k="식단 목표"]').click();
+  check('설정: 제목을 누르면 펼쳐지고 기억함', !document.querySelector('#main > section.card').classList.contains('folded') && state.meta.setOpen['식단 목표'] === true);
+  ui.tab = 'today';
+  scene({ '2026-11-23': { session: 'volume' } }, { preMeal: 'no' });
+  document.getElementById('main').innerHTML = dietCard('2026-11-23');
+  document.querySelector('[data-act="f-fill-all"]').click();
+  const filled = Object.keys(day('2026-11-23').food || {}).length;
+  const undoBtn = document.querySelector('#toast .toast-act');
+  if (undoBtn) undoBtn.click();
+  check('"한 번에 기록" 뒤 되돌리기 → 기록 전으로', filled >= 4 && undoBtn && !Object.keys(day('2026-11-23').food || {}).length, filled);
+
+  // 공기밥 −/+: ⅓ · ½ · ⅔ · 1 · 1⅓ · 1½ · 2
+  {
+    const cafeRice = { n: '밥 (급식)', k: 310, p: 5.5, u: '1공기', q: 2 / 3 }, dbRice = { f: 'rice', q: 1 }, egg = { f: 'egg', q: 2 };
+    const up = stepQty(cafeRice, 1), down = stepQty(cafeRice, -1);
+    check('공기밥 ⅔에서 + → 1공기, − → ½공기 · DB 밥 1 − → ⅔ · 계란은 0.5 단위 · ⅓에서 − → 빼기', Math.abs(up - 1) < 0.01 && Math.abs(down - 0.5) < 0.01 && Math.abs(stepQty(dbRice, -1) - 2 / 3) < 0.01 && stepQty(egg, 1) === 2.5 && stepQty({ f: 'rice', q: 1 / 3 }, -1) === 0 && qtyText(stepQty(cafeRice, 1)) === '1', [qtyText(up), qtyText(down)].join(' / '));
+  }
+
+  // 남은 단백질 채우기 · 몸 상태 이상 없음
+  {
+    const td = todayStr();
+    // 아침만 주스로 먹고 나머지는 다 기록: 추천을 더해도 모자람
+    scene({ [td]: { session: 'volume', food: { b: [{ f: 'juice', q: 1 }], l: [{ f: 'rice', q: 1 }], i: [{ f: 'sportsdrink', q: 1 }], a: [{ f: 'banana', q: 1 }], d: [{ f: 'rice', q: 1 }, { f: 'kimchi', q: 1 }] } } }, { sex: 'm', age: 30, heightCm: 172, startWeight: 72, goal: 'cut', preMeal: 'no' });
+    document.getElementById('main').innerHTML = dietCard(td);
+    const chips = [...document.querySelectorAll('[data-act="f-pgap"]')];
+    check('단백질이 모자라면 남은 칼로리 안의 고단백 간식 추천 (단백질 음료 먼저)', chips.length >= 2 && chips[0].dataset.f === 'protein', chips.map(c => c.dataset.f).join(','));
+    scene({ [td]: { session: 'volume', food: { b: [{ f: 'juice', q: 1 }, { f: 'egg', q: 2 }] } } }, { sex: 'm', age: 30, heightCm: 172, startWeight: 60, goal: 'cut', preMeal: 'no' });
+    document.getElementById('main').innerHTML = dietCard(td);
+    check('남은 끼니를 추천대로 먹으면 채워지는 날은 간식 추천 안 함', !document.querySelector('[data-act="f-pgap"]'));
+    scene({ [td]: { session: 'volume', food: { b: [{ f: 'juice', q: 1 }], l: [{ f: 'rice', q: 1 }], i: [{ f: 'sportsdrink', q: 1 }], a: [{ f: 'banana', q: 1 }], d: [{ f: 'rice', q: 1 }, { f: 'kimchi', q: 1 }] } } }, { sex: 'm', age: 30, heightCm: 172, startWeight: 72, goal: 'cut', preMeal: 'no' });
+    document.getElementById('main').innerHTML = dietCard(td);
+    document.querySelector('[data-act="f-pgap"]').click();
+    check('추천을 누르면 기타·간식에 기록', (day(td).food.o || []).some(it => it.f === 'protein'));
+    scene({ [td]: { finger: 2, weak: true } });
+    ui.tab = 'today'; render();
+    document.querySelector('[data-act="body-ok"]').click();
+    check('"이상 없음" → 통증 기록 지움 · 리포트에 이상 없음', day(td).ok && !day(td).finger && !day(td).weak && bodyBits(day(td))[0] === '이상 없음');
+    document.querySelector('[data-act="flag"][data-k="finger"]').click();
+    check('아픈 데를 고르면 "이상 없음" 해제', !day(td).ok && lvOf(day(td).finger) === 1);
+    check('리포트: 몸 상태 기록 일수', /몸 상태 기록 1\/7일/.test(buildReport(mondayOf(td))));
+  }
+
+  // 컨디션 칸과 추천이 어긋나지 않게 · 목표 체중 안전 점검 · 기록이 적을 때 판정 보류
+  {
+    const after = { '2026-11-22': { session: 'homeA', dur: 40, rpe: 6 }, '2026-11-23': { session: 'limit', dur: 120, rpe: 7, sore: 1 } };
+    scene(after, { sex: 'f', age: 28, heightCm: 160, startWeight: 47, targetWeight: 44, goal: 'cut', level: 3, track: 'ret', startDate: '2026-11-16', targetDate: '2026-12-13' });
+    const rd = readiness('2026-11-24'), ra = readyAdvice('2026-11-24', rd);
+    check('한계 다음 날: 점수가 좋아도 "고강도 OK"라고 하지 않음 (추천은 휴식)', !/고강도 OK/.test(ra.t) && /48시간/.test(ra.why) && !recommend('2026-11-24').canHigh, `${rd.score}점 · ${ra.t} · ${ra.why}`);
+    const gr = goalRisk() || [];
+    check('목표 체중 점검: 160cm 44kg은 저체중 · 주 1kg은 빠름', gr.some(t => /저체중/.test(t)) && gr.some(t => /빠릅니다/.test(t)), gr.join(' / '));
+    vd = verdict('2026-11-23');
+    check('주간 판정에 체중 목표 경고 · 기록 적으면 "조정 없음" 대신 판정 보류', vd.cards.some(c => c.t === '체중 목표 점검 필요') && !vd.cards.some(c => c.t === '조정 없음'));
+    scene({}, { sex: 'm', heightCm: 172, startWeight: 72, targetWeight: 69.5, goal: 'cut', startDate: '2026-11-16', targetDate: '2026-12-13' });
+    check('정상 범위 목표(172cm 72→69.5kg, 주 0.65kg)는 경고 없음', !goalRisk());
+    scene({ '2026-11-24': { weight: 72 } }, { sex: 'm', heightCm: 172, startWeight: 72, targetWeight: 69.5, goal: 'cut', startDate: '2026-11-16', targetDate: '2026-12-13' });
+    check('기록이 거의 없으면 "판정할 기록이 아직 적어요"', verdict('2026-11-23').cards.some(c => /판정할 기록이 아직 적어요/.test(c.t)));
+  }
+
+  // 볼륨 등급 한 단계 위 (웨이브락 갈색 V5: 보라 플래시하는 사람)
+  scene({}, { level: 5, gradeSys: 'wave', gradeColor: 5 });
+  const gBase = grades();
+  state.settings.volUp = true;
+  const gUp = grades();
+  check('볼륨 한 단계 위: 남색~보라 → 보라~갈색 · 지구력 하늘~남색 → 남색~보라 · 한계는 그대로', gBase.vol === '남색~보라' && gUp.vol === '보라~갈색' && gUp.easy === '남색~보라' && gUp.proj === gBase.proj, `${gBase.vol} → ${gUp.vol} · ${gBase.easy} → ${gUp.easy} · 한계 ${gUp.proj}`);
+
+  // 버그 수정·새 기능 확인
+  check('손상된 백업 거부 (days가 null·배열, 전체가 배열)', normalize({ days: null }) === null && normalize({ days: [] }) === null && normalize([]) === null);
+  const dz = parseIngredients('밥 1/0공기');
+  check('재료 계산: 1/0 같은 입력 방어', isFinite(dz.k) && dz.k > 0, dz.k);
+  scene({ '2026-11-16': { food: { b: [{ f: 'my_t', q: 2 }] } } });
+  state.foods = [{ id: 'my_t', n: '커스텀 프로틴빵', u: '1개', k: 220, p: 18, c: '내 음식', s: 0.5, mine: true }];
+  state.combos = [{ id: 'cb1', n: '아침세트', items: [{ f: 'my_t', q: 1 }] }];
+  inlineDeletedFood(state.foods[0]); state.foods = [];
+  const dd = foodTotals('2026-11-16'), dc = comboTotals(state.combos[0]);
+  check('내 음식 지워도 과거 기록·조합 칼로리 유지', dd.k === 440 && dd.p === 36 && dc.k === 220, JSON.stringify({ dd, dc }));
+  scene({});
+  state.tests = [{ id: 't1', date: '2026-10-01', bw: 71, hang: 10, pull: 15 }];
+  check('체력 측정 1건이어도 삭제 버튼', /data-act="bn-del"/.test(benchView()));
+  state.tests.push({ id: 't2', date: '2026-11-15', bw: 70, hang: 14, pull: 20 });
+  check('측정 2건 이상 → 근력 추이 그래프 + 직전 대비 증감', /bench-chart/.test(benchView()) && /bm-d pos/.test(benchView()));
+  scene({ '2026-11-16': { weight: 71 } });
+  state.inbody = [{ id: 'ib1', date: '2026-10-01', bw: 72, bodyFat: 18.0, smm: 33.0, bmr: 1640 }, { id: 'ib2', date: '2026-11-15', bw: 71, bodyFat: 17.0, smm: 33.4, bmr: 1650 }];
+  syncInbodySettings();
+  check('인바디 이력: 최신 값이 칼로리 계산·리포트 추세에 반영', state.settings.inbodyBmr === 1650 && autoTargets('2026-11-16').bmrVal === 1650 && reportExtra('2026-11-16').some(l => /직전 2026-10-01 대비/.test(l)));
+  scene({ '2026-11-16': { session: 'limit', checks: { w: true } } });
+  ui.focus = { date: '2026-11-16', i: 99 }; renderFocus();
+  check('세션 완료 화면에 운동 시간·RPE 입력', /f-load/.test(document.getElementById('focus').innerHTML) && /'rpe'|data-k="rpe"/.test(document.getElementById('focus').innerHTML));
+  ui.focus = null; renderFocus();
+  check('운동 방법 연결: 외회전·회내회외·집 C 행보드', guideKeys('homeA', 'er').length === 1 && guideKeys('homeA', 'pr').length === 1 && guideKeys('homeC', 'h')[0] === 'hangboard' && Object.values(STEP_GUIDE).flat().every(k => !!GUIDE[k]));
+  scene({}, { equip: { bar: false, db: [5] } });
+  check('철봉 없어 대체된 단계는 원래 운동 설명 숨김', guideKeys('homeC', 'll').length === 0 && guideKeys('homeA', 'pu').length === 1);
+  scene({});
+  state.outdoor = [{ id: 'o1', date: '2026-11-01', v: 7, area: '내원사', name: '테스트', tries: 3, style: 'project', note: '' }];
+  check('프로젝트는 완등 등급에 미반영 · 완등 버튼 표시', sendLevel('2026-11-16').outdoor == null && /data-act="ou-send"/.test(outdoorView()));
+
+  // 식단 코치 (과거 날짜 기준이라 오늘 날짜와 무관)
+  {
+    const big = { b: [{ f: 'juice', q: 1 }], l: [{ f: 'sides', q: 1 }, { f: 'rice', q: 1 }], d: [{ f: 'friedchicken', q: 1 }, { f: 'beer', q: 2 }], o: [{ f: 'cake', q: 1 }] };
+    scene({ '2026-11-10': { session: 'rest', food: big }, '2026-11-11': { session: 'volume', food: { b: [{ f: 'egg', q: 2 }], l: [{ f: 'rice', q: 1 }, { f: 'sides', q: 1 }], d: [{ f: 'soju', q: 1 }, { f: 'rice', q: 1 }, { f: 'sides', q: 1 }] } } }, { weight: 70, goal: 'cut' });
+    const c1 = dayCoach('2026-11-10'), c2 = dayCoach('2026-11-11');
+    check('식단 코치: 쉬는 날 과식·술·튀김·단 것 → 위반 · 낮은 등급', c1.L.some(x => x.lv === 'bad' && /칼로리 초과/.test(x.t)) && c1.L.some(x => /술/.test(x.t)) && c1.L.some(x => /튀김/.test(x.t)) && c1.L.some(x => /단 것/.test(x.t)) && ['D', 'F'].includes(c1.grade), JSON.stringify(c1.L.map(x => x.lv + ':' + x.t.slice(0, 12))) + c1.grade);
+    check('식단 코치: 암장 날 술 → 규칙 위반', c2.L.some(x => x.lv === 'bad' && /암장 날 술/.test(x.t)));
+    check('식단 코치: 운동 중 스포츠음료·초코우유는 단 것으로 안 셈', foodKind({ f: 'chocomilk', q: 1 }, 'i') === '' && foodKind({ f: 'cola', q: 1 }, 'd') === 'sweet' && foodKind({ f: 'nonalcbeer' in FOOD_MAP ? 'nonalcbeer' : 'beer', q: 1 }, 'd') !== 'sweet');
+    const w = weekCoach('2026-11-12');
+    check('식단 코치 7일: 기록 누락·쉬는 날 과식·암장 날 술', w.L.some(x => /식단 기록 2\/7일/.test(x.t)) && w.L.some(x => /쉬는 날 평균/.test(x.t)) && w.L.some(x => /암장 날 술/.test(x.t)) && w.grades.length === 7);
+    // 저체중 목표(160cm 47→44kg)면 덜 먹은 날을 위반으로, 더 먹은 날은 경고까지만
+    scene({ '2026-11-10': { session: 'rest', food: { b: [{ f: 'juice', q: 1 }], l: [{ f: 'rice', q: 0.5 }], d: [{ f: 'sides', q: 0.5 }] } } }, { sex: 'f', age: 28, heightCm: 160, startWeight: 47, targetWeight: 44, targetDate: '2027-01-31', goal: 'cut', weight: 47 });
+    const c3 = dayCoach('2026-11-10');
+    check('식단 코치: 저체중 목표 → 너무 적게 먹음 위반', !!goalRisk() && c3.L.some(x => x.lv === 'bad' && /너무 적게/.test(x.t)), JSON.stringify(c3.L));
+    // 간식 허용: 하루 200kcal 안은 OK, 주 1회 암장 날 자유 간식, 쉬는 날 큰 간식은 경고
+    scene({ '2026-11-09': { session: 'volume', food: { b: [{ f: 'egg', q: 2 }], o: [{ f: 'cake', q: 1 }] } }, '2026-11-10': { session: 'rest', food: { b: [{ f: 'egg', q: 2 }], o: [{ f: 'icecream', q: 1 }] } }, '2026-11-11': { session: 'limit', food: { b: [{ f: 'egg', q: 2 }], o: [{ f: 'cake', q: 1 }] } } });
+    const s9 = dayCoach('2026-11-09').L, s10 = dayCoach('2026-11-10').L, s11 = dayCoach('2026-11-11').L;
+    check('간식: 자유 간식 주 1회(아무 요일) · 하루 200kcal 안 OK · 두 번째는 경고', s9.some(x => x.lv === 'ok' && /자유 간식/.test(x.t)) && s10.some(x => x.lv === 'ok' && /하루 허용/.test(x.t)) && s11.some(x => x.lv === 'warn' && /단 것/.test(x.t)) && s11.some(x => /이미 씀/.test(x.t)), JSON.stringify([s9, s10, s11].map(l => l.map(x => x.lv + ':' + x.t.slice(0, 14)))));
+    scene({ '2026-11-14': { session: 'rest', food: { b: [{ f: 'egg', q: 2 }], d: [{ f: 'cake', q: 1 }, { f: 'beer', q: 1 }] } } });
+    check('간식: 토요일 쉬는 날 모임도 주 1회 자유 간식으로 인정', dayCoach('2026-11-14').L.some(x => x.lv === 'ok' && /자유 간식/.test(x.t)));
+    // 안 먹은 끼니 체크: 기록된 날로 인정 · 기록 없음 경고 대신 '안 먹은 끼니' · 음식 담으면 무시
+    scene({ '2026-11-10': { session: 'rest', food: { l: [{ f: 'rice', q: 1 }, { f: 'sides', q: 1 }], d: [{ f: 'chickenboiled', q: 1.5 }, { f: 'rice', q: 1 }] }, skip: { b: true } }, '2026-11-11': { session: 'rest', skip: { b: true, l: true, d: true } }, '2026-11-12': { session: 'rest', food: { b: [{ f: 'egg', q: 2 }] }, skip: { b: true } } });
+    const k10 = dayCoach('2026-11-10'), k11 = dayCoach('2026-11-11');
+    check('안 먹음: 아침 거른 날은 "기록 없음" 경고 대신 안 먹은 끼니로', k10.L.some(x => /안 먹은 끼니 · 아침/.test(x.t)) && !k10.L.some(x => /기록 없음/.test(x.t)), JSON.stringify(k10.L.map(x => x.lv + ':' + x.t.slice(0, 16))));
+    check('안 먹음: 세 끼 다 안 먹은 날도 기록한 날 · 너무 적게 먹음으로 판정', k11.grade && k11.L.some(x => /너무 적게/.test(x.t)) && !k11.L.some(x => /식단 기록 없음/.test(x.t)), JSON.stringify(k11));
+    check('안 먹음: 음식을 담은 끼니는 안 먹음 표시 무시', !skipped('2026-11-12', 'b') && foodTotals('2026-11-12').skip.length === 0 && foodTotals('2026-11-11').logged && foodTotals('2026-11-11').skip.length === 3);
+    check('안 먹음: 7일 식단 기록 일수에 포함', weekFacts('2026-11-12').logged === 3);
+    check('안 먹음: 식단 칸에 "안 먹음" 표시와 되돌리기', /slot-skip/.test(dietCard('2026-11-10')) && /data-act="f-skip"/.test(dietCard('2026-11-10')));
+    scene({ '2026-11-10': { session: 'rest', food: big } }, { coachTone: 'soft' });
+    check('식단 코치 순하게: 튀김·단 것은 참고로만', dayCoach('2026-11-10').L.filter(x => /튀김|단 것/.test(x.t)).every(x => x.lv === 'info'));
+  }
+
+  // 주간 판정 개선: 덜 먹어서 빠짐 · 일시적 단백질 부족은 바로 목표로 · 아침 연속 거름 · 새 색 첫 완등
+  {
+    const full = { b: [{ f: 'juice', q: 1 }, { f: 'egg', q: 2 }], l: [{ f: 'rice', q: 1 }, { f: 'sides', q: 1 }], d: [{ f: 'chickenboiled', q: 1.5 }, { f: 'rice', q: 1 }] };
+    const lowB = { l: [{ f: 'rice', q: 1 }, { f: 'sides', q: 1 }] };
+    const D = {};
+    ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26'].forEach((d, i) => { D[d] = { session: i % 2 ? 'rest' : 'volume', weight: 71.3, food: full }; });
+    D['2026-11-30'] = { session: 'limit', weight: 71.3, food: full, white: '흰색 2번 5번째 홀드' };
+    ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'].forEach((d, i) => { D[d] = { session: 'rest', weight: 71.3, food: full }; });
+    ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'].forEach((d, i) => { D[d] = { session: i === 2 ? 'volume' : 'rest', weight: 70.6, food: lowB, skip: { b: true } }; });
+    D['2026-12-13'] = { session: 'limit', weight: 70.2, white: '보라 5개, 갈색 2개, 흰색1개 완등' };
+    scene(D, { level: 5, gradeSys: 'wave', goal: 'cut', startWeight: 72, targetWeight: 69.5, targetDate: '2026-12-13', weight: 72 });
+    const v = verdict('2026-12-07'), c = t => v.cards.find(x => new RegExp(t).test(x.t));
+    check('덜 먹고 빠진 주는 "순조" 대신 "덜 먹어서 빠짐"', !!c('덜 먹어서 빠짐') && !c('체중 순조') && v.flags.underfed, JSON.stringify(v.cards.map(x => x.t)));
+    check('평소 잘 먹던 사람의 단백질 부족 → 단계 없이 바로 목표', v.flags.proteinStep === targets('2026-12-13').protein && /바로/.test((c('단백질 부족') || {}).b), (c('단백질 부족') || {}).b);
+    check('아침 5일 연속 거름 감지', /아침 5일 연속/.test((c('아침') || {}).t || ''), JSON.stringify(v.s.diet.noB));
+    check('레벨(갈색 V5)보다 높은 흰색 첫 완등 표시', !!c('흰색 첫 완등 · 12/13') && v.cards.find(x => /흰색 첫 완등/.test(x.t)).lv === 'ok');
+    check('완등 읽기: 도달 홀드 기록은 완등으로 안 셈', JSON.stringify(limitSends('보라 5개, 갈색 2개, 흰색1개 완등')) === '{"보라":5,"갈색":2,"흰색":1}' && !Object.keys(limitSends('흰색 2번 5번째 홀드')).length && JSON.stringify(limitSends('갈색 완등 · 흰색 7번째 홀드')) === '{"갈색":1}');
+    check('완등 읽기: 실패·시도·안 풀림은 완등으로 안 셈', JSON.stringify(limitSends('갈색 3개 완등 흰색 1개 시도')) === '{"갈색":3}' && !Object.keys(limitSends('흰색 완등 실패')).length && JSON.stringify(limitSends('보라 6개, 갈색 3개 완등, 흰색은 안풀림')) === '{"갈색":3}' && JSON.stringify(limitSends('흰색 2번 시도, 갈색 2개 완등')) === '{"갈색":2}' && !Object.keys(limitSends('흰색 완등 못함')).length, JSON.stringify([limitSends('갈색 3개 완등 흰색 1개 시도'), limitSends('흰색 완등 실패'), limitSends('보라 6개, 갈색 3개 완등, 흰색은 안풀림')]));
+    check('주간 리포트에 한계 완등과 첫 완등 표시', /한계 완등: .*흰색 1개 \(첫 완등\)/.test(buildReport('2026-12-07')), '');
+    // 다음 주: 덜 먹은 주 다음의 반등은 정체로 보지 않음
+    ['2026-12-14', '2026-12-15', '2026-12-16'].forEach(d => { state.days[d] = { session: 'rest', weight: 70.8, food: full }; });
+    const v2 = verdict('2026-12-14');
+    check('덜 먹은 주 다음 반등은 정체 판정 보류 (밥 안 줄임)', v2.cards.some(x => /정체 판정 보류/.test(x.t)) && !v2.flags.plateau, JSON.stringify(v2.cards.map(x => x.t)));
+  }
+
+  // 볼륨 완등 색별 기록: 웨이브락 갈색(V5) → 보라·갈색·흰색 · 합계는 brown으로 · 리포트·첫 완등에 반영
+  {
+    scene({ '2026-12-16': { session: 'volume', sends: { 보라: 3, 갈색: 5, 흰색: 1 }, brown: 9 } }, { level: 5, gradeSys: 'wave' });
+    check('색별 볼륨: 갈색 레벨이면 보라·갈색·흰색 세 칸', sendGrades().map(c => c.n).join(',') === '보라,갈색,흰색', sendGrades().map(c => c.n).join(','));
+    const mf = metricFields('2026-12-16', 'volume');
+    check('색별 볼륨: 칸마다 +/− 버튼과 합계', (mf.match(/data-act="send"/g) || []).length === 6 && /합계 <b>9<\/b>/.test(mf));
+    const rp = buildReport('2026-12-14');
+    check('색별 볼륨: 리포트에 색별 개수와 주간 합계', /볼륨 완등 9 \(보라 3 · 갈색 5 · 흰색 1\)/.test(rp) && /색별 주간 합계 보라 3 · 갈색 5 · 흰색 1/.test(rp), (rp.match(/볼륨 완등[^\n]*/g) || []).join(' | '));
+    check('색별 볼륨: 흰색 볼륨 완등도 첫 완등으로 인정', upSends('2026-12-20').first['흰색'] === '2026-12-16');
+    scene({}, { level: 6, gradeSys: 'wave' });
+    check('색별 볼륨: 흰색 레벨이면 갈색·흰색·회색', sendGrades().map(c => c.n).join(',') === '갈색,흰색,회색');
+  }
+
+  // 담기 화면: 한 번에 채우기는 급식·내 조합만 (어제 그대로·앱 추천 없음) · 즐겨찾기가 맨 위 · 최근 검색
+  {
+    scene({ '2026-11-15': { food: { b: [{ f: 'juice', q: 1 }, { f: 'egg', q: 2 }] } } });
+    state.combos = [{ id: 'cb1', n: '아침 기본', items: [{ f: 'juice', q: 1 }, { f: 'egg', q: 2 }] }];
+    const sh = { date: '2026-11-16', slot: 'b', pend: [], cat: '자주', q: '' };
+    const qs = quickSets(sh).map(x => x.t);
+    check('한 번에 채우기: 내 조합만 · 어제 그대로·앱 추천 없음', qs.length === 1 && /내 조합/.test(qs[0]), JSON.stringify(qs));
+    state.favs = ['banana']; state.recentQ = ['greekyogurt'];
+    ui.sheet = sh; const html = sheetList(); ui.sheet = null;
+    check('음식 하나씩: 즐겨찾기 음식이 맨 위 · 최근 검색 칩', html.indexOf('data-f="banana"') > -1 && html.indexOf('fr-star on') > -1 && html.indexOf('data-act="f-pick" data-f="banana"') < html.indexOf('data-act="f-pick" data-f="juice"') && /rq-chip[^>]*data-f="greekyogurt"/.test(html));
+  }
+
+  const bad = res.filter(x => !x.ok).length;
+  document.getElementById('sum').textContent = `${res.length - bad} / ${res.length} 통과`;
+  document.getElementById('out').innerHTML = res.map(x => `<li class="${x.ok ? 'ok' : 'bad'}">${x.name}${x.got != null ? ` <small>(${esc(x.got)})</small>` : ''}</li>`).join('');
+  window.TEST_RESULT = { pass: res.length - bad, total: res.length, fails: res.filter(x => !x.ok) };
+  </script>
+</body>
+</html>
