@@ -3,7 +3,7 @@
 
 // ---------- 저장 ----------
 const KEY = 'bt.v1';
-const APP_VERSION = 'v65'; // 배포할 때 sw.js의 CACHE와 함께 올림
+const APP_VERSION = 'v66'; // 배포할 때 sw.js의 CACHE와 함께 올림
 function freshState() {
   return normalize({ v: 1, settings: {}, days: {}, weeks: {}, meta: {}, timer: {} });
 }
@@ -714,7 +714,7 @@ function weekStrip(date, target) {
 
 const GEAR = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.5 3h-5l-.4 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2l.4 2.6h5l.4-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>';
 function appbar(eyebrow, title, act, extra = '') {
-  // 설정은 하단 탭 대신 모든 화면 오른쪽 위 톱니바퀴 (하단은 운동·식단·타이머·기록·주간)
+  // 설정은 하단 탭 대신 모든 화면 오른쪽 위 톱니바퀴 (하단은 운동·식단·타이머·기록·주간·셋팅)
   const gear = `<button class="nav-btn gear ${ui.tab === 'settings' ? 'on' : ''}" data-act="tab" data-tab="settings" aria-label="설정">${GEAR}</button>`;
   return `<header class="appbar">
     <div class="ab-l"><div class="eyebrow">${eyebrow}</div><h1 class="ab-title">${title}</h1></div>

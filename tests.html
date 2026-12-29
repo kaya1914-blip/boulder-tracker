@@ -25,6 +25,7 @@
   <script src="guide.js"></script>
   <script src="timer.js"></script>
   <script src="voice.js"></script>
+  <script src="gym.js"></script>
   <script>
   // 규칙을 고친 뒤 이 페이지를 열어 모두 ✓인지 확인하세요. 실제 기록은 읽거나 쓰지 않습니다.
   const res = [];
@@ -498,6 +499,16 @@
     state.favs = ['banana']; state.recentQ = ['greekyogurt'];
     ui.sheet = sh; const html = sheetList(); ui.sheet = null;
     check('음식 하나씩: 즐겨찾기 음식이 맨 위 · 최근 검색 칩', html.indexOf('data-f="banana"') > -1 && html.indexOf('fr-star on') > -1 && html.indexOf('data-act="f-pick" data-f="banana"') < html.indexOf('data-act="f-pick" data-f="juice"') && /rq-chip[^>]*data-f="greekyogurt"/.test(html));
+  }
+
+  // 웨락 셋팅 탭
+  {
+    check('셋팅 탭: 일정이 없어도 화면이 그려짐', /셋팅 일정/.test(viewGym()));
+    const T0 = todayStr(), g = gymParse({ sets: [['pnu', '비숍', addDays(T0, 7), addDays(T0, 8)], ['namcheon', '레드', T0, T0], ['none', 'x', T0, T0], ['pnu', 'x', '내일', T0], ['pnu', 'x', addDays(T0, 1), T0]] });
+    check('셋팅 탭: 모르는 지점·이상한 날짜는 버리고 날짜순', g.sets.map(x => x.wall).join(',') === '레드,비숍', g.sets.map(x => x.wall).join(','));
+    gym = gymParse({ sets: [['seomyeon', '<img src=x>', T0, addDays(T0, 1)], ['pnu', '비숍', addDays(T0, 7), addDays(T0, 8)]], posts: { pnu: 'javascript:1' } });
+    const h = viewGym(); gym = null;
+    check('셋팅 탭: 오늘 셋팅·D-7 표시, 파일 속 태그·이상한 링크는 막음', h.includes('서면점') && h.includes('D-7') && !h.includes('<img') && !h.includes('javascript:'));
   }
 
   const bad = res.filter(x => !x.ok).length;

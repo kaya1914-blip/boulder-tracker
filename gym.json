@@ -1,0 +1,49 @@
+{
+  "checkedAt": "2026-12-29T16:08:00+09:00",
+  "sets": [
+    ["namcheon", "브라운2", "2026-11-30", "2026-12-01"],
+    ["seomyeon", "미드나잇", "2026-12-02", "2026-12-03"],
+    ["pnu", "버터밀크", "2026-12-07", "2026-12-08"],
+    ["seomyeon", "해피", "2026-12-09", "2026-12-10"],
+    ["pnu", "비숍", "2026-12-14", "2026-12-15"],
+    ["namcheon", "레드", "2026-12-16", "2026-12-17"],
+    ["namcheon", "화이트", "2026-12-21", "2026-12-22"],
+    ["seomyeon", "캐슬", "2026-12-23", "2026-12-24"],
+    ["pnu", "아이스버그", "2026-12-28", "2026-12-29"],
+    ["namcheon", "브라운1", "2026-12-30", "2026-12-31"],
+    ["namcheon", "브라운2", "2027-01-04", "2027-01-05"],
+    ["seomyeon", "락랜드", "2027-01-06", "2027-01-07"],
+    ["pnu", "버터밀크", "2027-01-11", "2027-01-12"],
+    ["seomyeon", "미드나잇", "2027-01-13", "2027-01-14"],
+    ["pnu", "비숍", "2027-01-18", "2027-01-19"],
+    ["namcheon", "레드", "2027-01-20", "2027-01-21"],
+    ["namcheon", "화이트", "2027-01-25", "2027-01-26"],
+    ["seomyeon", "해피", "2027-01-27", "2027-01-28"],
+    ["pnu", "아이스버그", "2027-02-01", "2027-02-02"],
+    ["namcheon", "브라운1", "2027-02-03", "2027-02-04"]
+  ],
+  "posts": {
+    "namcheon": "https://www.instagram.com/waverock_namcheon/p/Dg_vYhIj3Bc/",
+    "seomyeon": "https://www.instagram.com/waverock_seomyeon/p/Dg1OI33E_s2/",
+    "pnu": "https://www.instagram.com/waverock_pnu/p/DhE_T2bEtaq/"
+  },
+  "reels": {
+    "namcheon": {
+      "레드": "https://www.instagram.com/waverock_namcheon/reel/DhFo8a4tR_9/",
+      "화이트": "https://www.instagram.com/waverock_namcheon/reel/DhSne0TPpLa/",
+      "브라운2": "https://www.instagram.com/waverock_namcheon/reel/DgcHpTRPc-Q/"
+    },
+    "seomyeon": {
+      "해피": "https://www.instagram.com/waverock_seomyeon/reel/DgzWducBD-B/",
+      "미드나잇": "https://www.instagram.com/waverock_seomyeon/reel/DghOE-mpzDQ/",
+      "캐슬": "https://www.instagram.com/waverock_seomyeon/reel/DhU1cRfhQcn/"
+    },
+    "pnu": {
+      "버터밀크": "https://www.instagram.com/waverock_pnu/reel/DguJQ3LsmPq/",
+      "비숍": "https://www.instagram.com/waverock_pnu/reel/DhAZOZgy2Bm/"
+    }
+  },
+  "notes": [
+    { "until": "2026-12-31", "text": "12/30(수)–31(목)은 남천점 공지에 남천점 브라운1로, 부산대점이 올린 달력에는 서면점 락랜드로 적혀 있어요. 서면점 공지도 락랜드를 1/6–7로 안내해서 여기에는 남천점으로 넣었어요." }
+  ]
+}
