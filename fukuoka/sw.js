@@ -1,5 +1,5 @@
 /* 후쿠오카 여행 — 오프라인 캐시 */
-var CACHE = "fukuoka-1cb7d30a0e";
+var CACHE = "fukuoka-7d222b20b9";
 var ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png", "./apple-touch-icon.png"];
 self.addEventListener("install", function (e) {
   /* 폰 HTTP 캐시를 건너뛰고 새로 받기. index.html에 이 CACHE 이름이 없으면(옛 판) 설치 실패 → 다음에 재시도 */
