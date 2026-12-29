@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1B1A4B" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12122B" media="(prefers-color-scheme: dark)">
+<title>후쿠오카 여행</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="후쿠오카">
+<meta name="robots" content="noindex, nofollow">
+<meta name="fk-build" content="__BUILD__">
+<style>
+  :root { --bg:#F4F3FB; --card:#fff; --ink:#1D1C40; --muted:#62628A; --line:#E2E0F2; --accent:#CF3521; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12122B; --card:#1C1C3E; --ink:#EDECFA; --muted:#A6A5CC; --line:#2F2F5A; --accent:#CF3521; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+    background:linear-gradient(180deg,#1B1A4B,#4A2C78 62%,#C2486B); color:var(--ink);
+    font-family:"Pretendard Variable",Pretendard,"Malgun Gothic","Apple SD Gothic Neo","Segoe UI",sans-serif; }
+  .lock { width:min(340px, 88vw); background:var(--card); border:0; border-radius:24px; box-shadow:0 18px 50px rgba(15,14,51,.4);
+    padding:30px 26px; text-align:center; }
+  .heart { font-size:40px; }
+  h1 { font-size:19px; margin:10px 0 2px; letter-spacing:-0.02em; }
+  .sub { font-size:12.5px; color:var(--muted); margin-bottom:20px; }
+  input[type=password] { width:100%; font:inherit; font-size:17px; text-align:center; letter-spacing:.06em;
+    padding:11px 12px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--ink); }
+  input:focus-visible { outline:2px solid var(--accent); }
+  .rem { display:flex; align-items:center; justify-content:center; gap:7px; font-size:12.5px; color:var(--muted); margin:13px 0 15px; }
+  .rem input { width:17px; height:17px; accent-color:var(--accent); }
+  button { width:100%; font:inherit; font-size:15px; font-weight:700; padding:12px; border:0; border-radius:10px;
+    background:var(--accent); color:#fff; cursor:pointer; }
+  .err { font-size:12.5px; color:#C0392B; min-height:18px; margin-top:11px; }
+  .foot { font-size:11px; color:var(--muted); margin-top:14px; }
+</style>
+</head>
+<body>
+<form class="lock" id="f">
+  <div class="heart">🏮</div>
+  <h1>후쿠오카 3박 4일</h1>
+  <div class="sub">우리 둘만 보는 앱입니다 · 비밀번호를 입력하세요</div>
+  <input type="password" id="pw" inputmode="text" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="비밀번호" aria-label="비밀번호">
+  <label class="rem"><input type="checkbox" id="rem" checked> 이 기기에서 기억하기</label>
+  <button type="submit">열기</button>
+  <div class="err" id="err" role="alert"></div>
+  <div class="foot">내용은 AES-256으로 암호화되어 있어 비밀번호 없이는 읽을 수 없습니다</div>
+</form>
+<script id="ct" type="text/plain">__CT__</script>
+<script>
+(function () {
+  "use strict";
+  var SALT = "__SALT__", IV = "__IV__", ITER = 310000, KEY = "fk.key";
+  function ab(b64s) {
+    var bin = atob(b64s), a = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+    return a;
+  }
+  var salt = ab(SALT), iv = ab(IV);
+  var ct = ab(document.getElementById("ct").textContent.trim());
+
+  function render(htmlText) {
+    document.open(); document.write(htmlText); document.close();
+  }
+  function decryptWithKey(key) {
+    return crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, key, ct)
+      .then(function (pt) { render(new TextDecoder().decode(pt)); });
+  }
+  function deriveKey(pwStr) {
+    return crypto.subtle.importKey("raw", new TextEncoder().encode(pwStr), "PBKDF2", false, ["deriveKey"])
+      .then(function (km) {
+        return crypto.subtle.deriveKey({ name: "PBKDF2", salt: salt, iterations: ITER, hash: "SHA-256" },
+          km, { name: "AES-GCM", length: 256 }, true, ["decrypt", "encrypt"]);
+      });
+  }
+
+  /* 저장된 키가 있으면 바로 연다 — 파싱이 끝난 뒤에 (로딩 중 document.write는 화면이 겹침) */
+  function autoUnlock() {
+    var saved = null;
+    try { saved = localStorage.getItem(KEY); } catch (e) {}
+    if (!saved) return;
+    crypto.subtle.importKey("raw", ab(saved), { name: "AES-GCM" }, true, ["decrypt"])
+      .then(decryptWithKey)
+      .catch(function () { try { localStorage.removeItem(KEY); } catch (e) {} });
+  }
+  if (document.readyState === "complete") autoUnlock();
+  else window.addEventListener("load", autoUnlock);
+
+  document.getElementById("f").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var err = document.getElementById("err");
+    err.textContent = "확인 중...";
+    var pwStr = document.getElementById("pw").value.toLowerCase().replace(/[\s-]+/g, "");
+    deriveKey(pwStr).then(function (key) {
+      return crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, key, ct).then(function (pt) {
+        if (document.getElementById("rem").checked) {
+          crypto.subtle.exportKey("raw", key).then(function (raw) {
+            var b = ""; var u = new Uint8Array(raw);
+            for (var i = 0; i < u.length; i++) b += String.fromCharCode(u[i]);
+            try { localStorage.setItem(KEY, btoa(b)); } catch (e) {}
+            render(new TextDecoder().decode(pt));
+          });
+        } else {
+          render(new TextDecoder().decode(pt));
+        }
+      });
+    }).catch(function () {
+      err.textContent = "비밀번호가 맞지 않습니다. 다시 확인해 주세요.";
+    });
+  });
+
+  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+    /* 새 판이 설치돼 제어권이 넘어오면 한 번 새로고침 (첫 설치와 다른 앱의 워커에서 넘어올 때는 제외) */
+    var prev = navigator.serviceWorker.controller;
+    var mine = !!prev && prev.scriptURL === new URL("./sw.js", location.href).href;
+    navigator.serviceWorker.addEventListener("controllerchange", function () { if (mine) location.reload(); });
+    navigator.serviceWorker.register("./sw.js").catch(function () {});
+  }
+})();
+</script>
+</body>
+</html>
