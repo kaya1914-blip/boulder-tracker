@@ -140,10 +140,10 @@ function clipSay(text, opt = {}) {
   try { if ('speechSynthesis' in window && speechSynthesis.speaking) speechSynthesis.cancel(); } catch (e) { /* 미지원 */ }
   // 앞말이 거의 끝났으면 자르지 않고 바로 이어서, 많이 남았으면 부드럽게 끊고 새로 말함
   const now = actx.currentTime, tail = VC.until - now;
-  if (opt.soft && tail > 0.3) { tone('tick'); return 'ok'; } // 3-2-1이 긴 안내와 겹치면 안내를 자르지 않고 신호음만
+  if (opt.soft && tail > 0.55) { tone('tick'); return 'ok'; } // 3-2-1이 긴 안내와 겹치면 안내를 자르지 않고 신호음만 (조금 겹치면 안내가 끝나자마자 말함)
   let at = now + 0.005 + (opt.delay || 0);
   // 녹음 끝의 0.15초는 소리가 사라지는 여운이라 다음 말과 겹쳐도 됨 → 박자에 늦지 않고, 여운도 잘리지 않음
-  if (tail > 0 && opt.tight && tail < 0.35) { at = Math.max(at, VC.until - 0.15); VC.playing = VC.playing.filter(x => x.en > now); } else stopClips();
+  if (tail > 0 && opt.tight && tail < (opt.soft ? 0.56 : 0.35)) { at = Math.max(at, VC.until - 0.15); VC.playing = VC.playing.filter(x => x.en > now); } else stopClips();
   const out = audioBus();
   toks.forEach(({ key, clip, gap }) => {
     const [st, du] = clip || v.clips[key];

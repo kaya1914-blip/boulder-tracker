@@ -143,7 +143,8 @@ function cueOnce(i, k) {
 const LINE = {
   rest: d => `휴식 ${durSpeak(d)}`,
   setRest: (c, p) => { const u = c.kind === 'interval' ? '라운드' : '세트'; return `${p.set}${u} 끝. 휴식 ${durSpeak(p.d)}${p.set === c.sets - 1 && c.sets > 2 && p.d >= 15 ? `. 다음이 마지막 ${u}예요` : ''}`; },
-  prep: c => `${speakName(c.title)}. ${c.side ? '왼쪽부터 준비하세요' : '준비하세요'}`,
+  // 준비가 5초면 이름은 빼고 짧게 (이름이 길면 3-2-1과 겹침)
+  prep: c => `${c.prep <= 5 ? '' : speakName(c.title) + '. '}${c.side ? '왼쪽부터 준비하세요' : '준비하세요'}`,
   chainRest: (d, next) => `잘했어요. 휴식 ${durSpeak(d)}. 다음 운동은, ${speakName(next)}`,
   byHand: n => `다음 운동은, ${speakName(n)}. 끝나면 완료를 눌러 주세요`,
 };
