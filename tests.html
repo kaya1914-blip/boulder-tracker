@@ -268,7 +268,7 @@
   // 고품질 녹음 음성: 앱이 하는 모든 말이 녹음 조각으로 조립되는지 (레벨 0~10 · 기구 조합 · 집 A/B/C)
   {
     const fakeV = { clips: Object.fromEntries(voiceVocab().map(k => [k, [0, 0.1]])) }, said = new Set();
-    const fixed = ['준비', '시작', '매달려', '휴식', '10초 남았어요', '절반', '일시정지', '셋', '둘', '하나', '마지막', '반대쪽', '전환', '완료. 수고했어요', '휴식 끝. 다시 시작하세요', '세션 완료. 수고했어요', `세트 휴식 ${durSpeak(150)}`, `라운드 휴식 ${durSpeak(240)}`];
+    const fixed = ['준비', '준비하세요', '시작', '매달려', '휴식', '10초 남았어요', '절반 지났어요', '일시정지', '셋', '둘', '하나', '마지막', '반대쪽', '전환', '완료. 수고했어요', '휴식 끝. 다시 시작하세요', '세션 완료. 수고했어요', LINE.rest(150), LINE.setRest({ kind: 'hang', sets: 5 }, { set: 4, d: 150 }), LINE.setRest({ kind: 'interval', sets: 3 }, { set: 1, d: 240 }), LINE.setRest({ kind: 'interval', sets: 10 }, { set: 9, d: 240 })];
     fixed.forEach(t => said.add(t));
     [{ bar: true, hangboard: true, band: true, db: [1, 2, 5] }, { bar: false, db: [5] }].forEach(eq => {
       for (let lv = 0; lv <= 10; lv++) {
@@ -276,25 +276,37 @@
         ['homeA', 'homeB', 'homeC'].forEach(sid => {
           const steps = getSteps(sid, '2026-11-17');
           steps.forEach(st => {
-            said.add(`잘했어요. 휴식 ${durSpeak(st.rest ? Math.min(180, Math.max(30, st.rest)) : 20)}. 다음은 ${speakName(st.name || st.t.replace(/\s*\d+(?:~\d+)?\s*분.*$/, ''))}`);
+            { const nm = st.name || st.t.replace(/\s*\d+(?:~\d+)?\s*분.*$/, ''); said.add(LINE.chainRest(st.rest ? Math.min(180, Math.max(30, st.rest)) : 20, nm)); said.add(LINE.byHand(nm)); }
             const c = stepRunCfg('2026-11-17', st, true);
             if (!c) return;
-            if (c.workLabel) said.add(c.workLabel + ' 시작');
+            if (c.workLabel) said.add(c.workLabel + '. 시작');
             if (c.kind !== 'tempo') return;
-            said.add(`준비. ${speakName(c.title)}${c.side ? '. 왼쪽' : ''}`);
+            said.add(LINE.prep(c));
             buildPhases(c).forEach(p => {
               if (p.t === 'work') for (let k = 0; k < p.n; k++) said.add(tempoCue(p, k));
               else if (p.t === 'gap') said.add(tempoCue(p, 0));
               else if (p.t === 'rest') said.add(p.note || '전환');
-              else if (p.t === 'setrest') said.add(`${p.set}세트 끝. 휴식 ${durSpeak(p.d)}`);
+              else if (p.t === 'setrest') said.add(LINE.setRest(c, p));
             });
           });
         });
       }
     });
-    const miss = [...said].filter(t => !clipTokens(t, fakeV));
+    const miss = [...said].filter(t => !clipTokens(t, fakeV)), seqs = new Set(voiceSeqs()), noSeq = new Set();
+    [{ bar: true, hangboard: true, band: true, db: [1, 2, 5] }, { bar: false, db: [5] }].forEach(eq => {
+      for (let lv = 0; lv <= 10; lv++) { scene({ '2026-11-17': { session: 'homeA' } }, { level: lv, equip: eq });
+        ['homeA', 'homeB', 'homeC'].forEach(sid => getSteps(sid, '2026-11-17').forEach(st => { const c = stepRunCfg('2026-11-17', st, true); if (c && c.kind === 'tempo') [false, true].forEach(m => { const k = repWords(c.tempo, m).join('|'); if (k.includes('|') && !seqs.has(k)) noSeq.add(k); }); })); }
+    });
+    check('녹음 음성: 모든 집 운동의 한 회가 "이어 말한 녹음" 목록에 있음', !noSeq.size && seqs.size > 20, `${seqs.size}묶음 · 빠진 것: ${[...noSeq].slice(0, 5).join(' / ')}`);
+    {
+      const keep = RUN; RUN = { cfg: { kind: 'tempo', tempo: [['내리기', 3], ['정지', 1], ['올리기', 1]] } }; const m0 = T().countMode; T().countMode = 'all';
+      const at = [[0, 0], [0, 2], [1, 0], [2, 0]].map(([seg, k]) => { const s = repSeq({ t: 'work', seg, rep: 1 }, k); return s.key.split('|')[s.i]; }).join();
+      T().countMode = m0; RUN = keep;
+      check('녹음 음성: 박자마다 이어 말한 녹음의 맞는 마디를 고름', at === '내려,셋,멈춤,올려', at);
+    }
     check('녹음 음성: 집 운동에서 하는 모든 말이 녹음 조각으로 조립됨', !miss.length, `${said.size}개 문장 · 빠진 것: ${miss.slice(0, 8).join(' / ')}`);
-    check('녹음 음성: "1분 30초"는 간격을 좁혀 이어 붙임', clipTokens('휴식 1분 30초', fakeV)[2].gap < 0.03 && clipTokens('휴식 1분 30초', fakeV)[1].gap >= 0.05);
+    check('녹음 음성: "1분 30초"는 간격을 좁혀 이어 붙임', clipTokens('휴식 11분 25초', fakeV)[2].gap < 0.03 && clipTokens('휴식 11분 25초', fakeV)[1].gap >= 0.05);
+    check('녹음 음성: 자주 쓰는 쉬는 시간과 "세트 끝"은 통째로 녹음한 것을 씀', JSON.stringify(clipTokens(LINE.setRest({ kind: 'tempo', sets: 4 }, { set: 3, d: 90 }), fakeV).map(x => x.key)) === '["3세트 끝","휴식 1분 30초","다음이 마지막 세트예요"]');
     check('녹음 음성: "1회"가 "10회" 앞부분으로 잘못 맞지 않음', JSON.stringify(clipTokens('10회 내려', fakeV).map(x => x.key)) === '["10회","내려"]' && durSpeak(90) === '1분 30초');
   }
 

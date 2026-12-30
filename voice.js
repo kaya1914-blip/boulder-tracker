@@ -1,11 +1,12 @@
 'use strict';
 /* 음성 안내
-   ① 고품질 녹음 음성: 앱에서 쓰는 말(숫자·회·초·구간·운동 이름·안내 문장)을 신경망 음성으로 미리 녹음해 voice/ 폴더에 한 파일로 묶어 두고,
-      문장을 그 조각들로 나눠 이어 붙여 재생합니다. 말이 나오기까지 지연이 거의 없어 템포 박자가 정확합니다.
+   ① 고품질 녹음 음성: 앱에서 쓰는 말을 신경망 음성으로 미리 녹음해 voice/ 폴더에 한 파일로 묶어 둡니다.
+      한 회 동작(내려·둘·셋·멈춤·올려)과 3-2-1은 한 호흡으로 이어 말한 녹음(seqs)에서 박자마다 한 마디씩 틀고,
+      안내는 문장 단위로 녹음한 것(clips)을 씁니다. 말이 나오기까지 지연이 거의 없어 템포 박자가 정확합니다.
    ② 폰 음성: 내 폰에 설치된 한국어 음성 중 고른 것으로 읽습니다 (아이폰 '유나(프리미엄)' 등).
    두 음성이 섞이면 목소리와 크기가 왔다 갔다 하므로, ①을 고르면 묶음을 준비하는 동안 기다렸다가 ①로 말합니다.
    ②로 넘어가는 건 묶음을 받지 못했거나(오프라인 첫 실행) 문장 전체가 묶음에 없을 때뿐입니다.
-   녹음 묶음은 tools/make_voice_local.py로 만듭니다 (말 목록은 voiceVocab()). */
+   녹음 묶음은 tools/make_voice_local.py로 만듭니다 (말 목록은 voiceVocab() · voiceSeqs()). */
 
 const VOICE_DIR = 'voice/';
 const VC = { manifest: null, loading: null, bytes: {}, ready: {}, decoding: {}, playing: [], until: 0, wait: null, slow: 0, stuck: 0, fallback: false };
@@ -125,17 +126,19 @@ function clipSay(text, opt = {}) {
   }
   VC.stuck = 0;
   const v = VC.manifest.voices[id];
-  const toks = clipTokens(text, v) || (opt.alt && clipTokens(opt.alt, v)) || clipTokens(text, v, true);
+  const takes = opt.seq && v.seqs && v.seqs[opt.seq.key], one = takes && takes[(opt.seq.take || 0) % takes.length][opt.seq.i];
+  const toks = one ? [{ clip: one, gap: 0 }] : clipTokens(text, v) || (opt.alt && clipTokens(opt.alt, v)) || clipTokens(text, v, true);
   if (!toks) return 'none';
   try { if ('speechSynthesis' in window && speechSynthesis.speaking) speechSynthesis.cancel(); } catch (e) { /* 미지원 */ }
   // 앞말이 거의 끝났으면 자르지 않고 바로 이어서, 많이 남았으면 부드럽게 끊고 새로 말함
   const now = actx.currentTime, tail = VC.until - now;
   if (opt.soft && tail > 0.3) { tone('tick'); return 'ok'; } // 3-2-1이 긴 안내와 겹치면 안내를 자르지 않고 신호음만
   let at = now + 0.005 + (opt.delay || 0);
-  if (tail > 0 && opt.tight && tail < 0.3) { at = Math.max(at, VC.until + 0.02); VC.playing = VC.playing.filter(x => x.en > now); } else stopClips();
+  // 녹음 끝의 0.15초는 소리가 사라지는 여운이라 다음 말과 겹쳐도 됨 → 박자에 늦지 않고, 여운도 잘리지 않음
+  if (tail > 0 && opt.tight && tail < 0.35) { at = Math.max(at, VC.until - 0.15); VC.playing = VC.playing.filter(x => x.en > now); } else stopClips();
   const out = audioBus();
-  toks.forEach(({ key, gap }) => {
-    const [st, du] = v.clips[key];
+  toks.forEach(({ key, clip, gap }) => {
+    const [st, du] = clip || v.clips[key];
     at += gap;
     // 조각마다 아주 짧게 들어가고 빠짐 (딸깍 소리 방지). 크기는 녹음 묶음에서 이미 똑같이 맞춰 둠
     const eg = actx.createGain(), fout = Math.min(du / 4, 0.02);
@@ -166,11 +169,11 @@ if ('speechSynthesis' in window) {
   try { speechSynthesis.addEventListener('voiceschanged', () => { if (ui.tab === 'timer' && !(RUN && RUN.on)) render(); }); } catch (e) { /* 미지원 */ }
 }
 
-// ---------- 녹음할 말 목록 (tools/make_voice.py가 읽어 감) ----------
+// ---------- 녹음할 말 목록 (tools/make_voice_local.py가 읽어 감) ----------
 // 타이머가 실제로 말하는 문장을 이 조각들로 나눌 수 있어야 녹음 음성으로 나옵니다. 새 운동·문장을 넣으면 여기도 함께.
 const VOICE_PHRASES = [
-  '준비', '시작', '매달려', '마지막', '휴식', '10초 남았어요', '절반', '일시정지', '완료. 수고했어요', '휴식 끝. 다시 시작하세요',
-  '세션 완료. 수고했어요', '반대쪽', '전환', '잘했어요', '다음은', '직접 하고 완료를 누르세요', '세트', '라운드', '끝',
+  '준비', '준비하세요', '왼쪽부터 준비하세요', '시작', '매달려', '마지막', '휴식', '10초 남았어요', '절반 지났어요', '일시정지', '완료. 수고했어요', '휴식 끝. 다시 시작하세요',
+  '세션 완료. 수고했어요', '반대쪽', '전환', '잘했어요', '다음 운동은', '끝나면 완료를 눌러 주세요', '다음이 마지막 세트예요', '다음이 마지막 라운드예요', '세트', '라운드', '끝',
 ];
 // 말로 읽는 시간: 90초 → "1분 30초" (화면의 1:30과 달리)
 function durSpeak(sec) {
@@ -184,7 +187,9 @@ function voiceVocab() {
   const v = new Set(VOICE_PHRASES);
   KCOUNT.forEach(w => v.add(w));
   for (let i = 1; i <= 30; i++) v.add(i + '회');
-  for (let i = 1; i <= 10; i++) v.add(i + '세트');
+  for (let i = 1; i <= 10; i++) { v.add(i + '세트'); v.add(i + '세트 끝'); v.add(i + '라운드 끝'); }
+  // 쉬는 시간은 통째로 (이어 붙인 티가 가장 많이 나던 말). 목록에 없는 시간만 "휴식"+"1분"+"10초"로 이어 말함
+  [10, 15, 20, 30, 40, 45, 50].concat(Array.from({ length: 17 }, (_, i) => 60 + i * 15), [360]).forEach(s => v.add('휴식 ' + durSpeak(s)));
   for (let i = 1; i <= 15; i++) v.add(i + '분');
   [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55].forEach(i => v.add(i + '초'));
   Object.values(SPOKEN).forEach(w => v.add(w));
@@ -193,7 +198,7 @@ function voiceVocab() {
   const walk = o => {
     if (Array.isArray(o)) { o.forEach(walk); return; }
     if (!o || typeof o !== 'object') return;
-    if (Array.isArray(o.tempo)) o.tempo.forEach(([l]) => { v.add(l); v.add(spoken(l)); });
+    if (Array.isArray(o.tempo)) o.tempo.forEach(([l]) => v.add(spoken(l)));
     if (typeof o.n === 'string') v.add(speakName(o.n));
     if (typeof o.t === 'string' && !/\{/.test(o.t)) v.add(o.t.replace(/\s*\d+(?:~\d+)?\s*분.*$/, '').trim()); // 단계 제목 (연속 진행의 "다음은 …")
     Object.values(o).forEach(walk);
@@ -207,6 +212,19 @@ function voiceVocab() {
   v.add('행보드');
   v.delete('');
   return [...v].sort();
+}
+
+// 한 호흡으로 이어 녹음할 묶음: 모든 운동의 한 회 (초까지 셈 · 동작만) + 3-2-1
+function voiceSeqs() {
+  const v = new Set(['셋|둘|하나', '셋|둘|하나|시작', '셋|둘|하나|매달려']);
+  const walk = o => {
+    if (Array.isArray(o)) { o.forEach(walk); return; }
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o.tempo)) [false, true].forEach(m => v.add(repWords(o.tempo, m).join('|')));
+    Object.values(o).forEach(walk);
+  };
+  walk(PLAN);
+  return [...v].filter(k => k.includes('|')).sort();
 }
 
 // ---------- 설정 화면 (타이머 탭 · 알림 카드 안) ----------
@@ -235,7 +253,7 @@ function voiceTest(text) {
   unlockAudio();
   if (!T().voice) return chime(); // 음성 안내를 껐으면 알림음으로 크기 확인
   VC.fallback = false;
-  const go = () => say(text || `준비. 셋. 둘. 하나. 내려. 둘. 셋. 멈춤. 올려. 2회. 잘했어요. 휴식 ${durSpeak(90)}`);
+  const go = () => say(text || `${LINE.prep({ title: '발 올린 푸시업' })}. 셋. 둘. 하나. 내려. 둘. 셋. 멈춤. 올려. 2회. ${LINE.chainRest(90, '풀업')}`);
   if (T().voiceMode === 'device') return go();
   go(); // 아직 준비 중이면 준비되는 대로 말함
 }

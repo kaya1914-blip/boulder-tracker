@@ -119,14 +119,34 @@ function tempoCue(p, k) {
   if (k > 0) return countWord(k + 1);
   return p.quick && p.seg === 0 && p.rep > 1 ? `${p.rep}회` : spoken(p.lab);
 }
+// 한 회 동안 하는 말 전체: [['내리기',3],['정지',1],['올리기',1]] → 내려·둘·셋·멈춤·올려 (move면 내려·멈춤·올려)
+// 이 묶음을 한 호흡으로 이어 말한 녹음이 있으면(voice.js) 그 녹음에서 박자마다 한 마디씩 틂 → 억양이 이어짐
+const repWords = (tempo, move) => tempo.flatMap(([l, n]) => [spoken(l)].concat(move ? [] : Array.from({ length: n - 1 }, (_, k) => countWord(k + 2))));
+function repSeq(p, k) {
+  const c = RUN.cfg, move = T().countMode === 'move';
+  if (p.t !== 'work' || c.kind !== 'tempo') return null;
+  return { key: repWords(c.tempo, move).join('|'), i: c.tempo.slice(0, p.seg).reduce((a, [, n]) => a + (move ? 1 : n), 0) + k, take: p.rep };
+}
+// 3-2-1도 뒤에 오는 말까지 이어 말한 녹음: 셋·둘·하나·매달려
+const cdKey = c => ['셋', '둘', '하나'].concat(c.kind === 'hang' ? '매달려' : c.kind === 'interval' ? '시작' : []).join('|');
 // 같은 말을 두 번 하지 않게: 단계 번호:박
 function cueOnce(i, k) {
   const key = i + ':' + k, p = RUN.phases[i];
   if (!RUN.cued || RUN.cued.has(key)) return;
   RUN.cued.add(key);
   if (k > 0 && T().countMode === 'move') return tone('tick');
-  say(tempoCue(p, k), { rate: 1.25, tight: true, alt: p.last ? `${p.rep}회` : '' });
+  const text = tempoCue(p, k), seq = repSeq(p, k);
+  say(text, { rate: 1.25, tight: true, alt: p.last ? `${p.rep}회` : '', seq: seq && seq.key.split('|')[seq.i] === text ? seq : null });
 }
+
+// 코치가 하는 말. 마침표·쉼표로 나뉜 한 덩어리가 녹음 하나 → 덩어리 안에서는 이어 붙인 티가 나지 않음
+const LINE = {
+  rest: d => `휴식 ${durSpeak(d)}`,
+  setRest: (c, p) => { const u = c.kind === 'interval' ? '라운드' : '세트'; return `${p.set}${u} 끝. 휴식 ${durSpeak(p.d)}${p.set === c.sets - 1 && c.sets > 2 && p.d >= 15 ? `. 다음이 마지막 ${u}예요` : ''}`; },
+  prep: c => `${speakName(c.title)}. ${c.side ? '왼쪽부터 준비하세요' : '준비하세요'}`,
+  chainRest: (d, next) => `잘했어요. 휴식 ${durSpeak(d)}. 다음 운동은, ${speakName(next)}`,
+  byHand: n => `다음 운동은, ${speakName(n)}. 끝나면 완료를 눌러 주세요`,
+};
 
 function buildPhases(c) {
   const ph = [];
@@ -405,12 +425,12 @@ function beginPhase(at) {
   if (p.t === 'work') {
     const long = prev && (prev.t === 'rest' || prev.t === 'setrest') && prev.d >= 20; // 긴 휴식이 끝나 다시 시작
     tone(long ? 'chime' : 'go'); buzz(long ? [400, 150, 400] : 250);
-    say(c.kind === 'hang' ? '매달려' : RUN.chain && c.workLabel ? c.workLabel + ' 시작' : '시작', { delay: long ? 0.7 : 0.3 });
+    say(c.kind === 'hang' ? '매달려' : RUN.chain && c.workLabel ? c.workLabel + '. 시작' : '시작', { delay: long ? 0.7 : 0.3, seq: RUN.chain && c.workLabel ? null : { key: cdKey(c), i: 3, take: p.set } });
   }
-  else if (p.t === 'rest' && c.chainRest) { tone('rest'); buzz([80, 60, 80]); say(`잘했어요. 휴식 ${durSpeak(p.d)}. 다음은 ${speakName(c.nextName || c.next)}`, { delay: 0.4 }); }
-  else if (p.t === 'rest') { tone('rest'); buzz([80, 60, 80]); if (p.d >= 5 || c.kind === 'rest') say('휴식', { delay: 0.3 }); }
-  else if (p.t === 'setrest') { tone('rest'); buzz([80, 60, 80]); say(`${c.kind === 'hang' ? '세트' : '라운드'} 휴식 ${durSpeak(p.d)}`, { delay: 0.4 }); }
-  else if (p.t === 'prep') say('준비');
+  else if (p.t === 'rest' && c.chainRest) { tone('rest'); buzz([80, 60, 80]); say(LINE.chainRest(p.d, c.nextName || c.next), { delay: 0.4 }); }
+  else if (p.t === 'rest') { tone('rest'); buzz([80, 60, 80]); if (p.d >= 5 || c.kind === 'rest') say(p.d >= 20 ? LINE.rest(p.d) : '휴식', { delay: 0.3 }); }
+  else if (p.t === 'setrest') { tone('rest'); buzz([80, 60, 80]); say(LINE.setRest(c, p), { delay: 0.4 }); }
+  else if (p.t === 'prep') say(p.d >= 5 ? '준비하세요' : '준비');
 }
 function tempoSignal(p, prev, c) {
   document.querySelectorAll('#rTempo i').forEach(e => e.classList.toggle('on', p.t === 'work' && +e.dataset.k === p.seg));
@@ -420,8 +440,8 @@ function tempoSignal(p, prev, c) {
     else if (p.t === 'work') tone(p.seg === 0 ? 'go' : 'tick');
     if (p.t === 'work' && p.rep === c.reps && p.seg === c.tempo.length - 1) flashScreen();
   } else if (p.t === 'rest') { tone('rest'); buzz([80, 60, 80]); say(p.note || '전환', { delay: 0.4 }); }
-  else if (p.t === 'setrest') { tone('rest'); buzz([80, 60, 80]); say(`${p.set}세트 끝. 휴식 ${durSpeak(p.d)}`, { delay: 0.4 }); }
-  else if (p.t === 'prep') say(`준비. ${speakName(c.title)}${c.side ? '. 왼쪽' : ''}`);
+  else if (p.t === 'setrest') { tone('rest'); buzz([80, 60, 80]); say(LINE.setRest(c, p), { delay: 0.4 }); }
+  else if (p.t === 'prep') say(LINE.prep(c));
 }
 function setText(id, v) { const e = document.getElementById(id); if (e && e.textContent !== v) e.textContent = v; }
 // 원 안의 이름표. 템포는 "내리기 2/3"처럼 몇 박째인지까지
@@ -480,9 +500,9 @@ function tickCore() {
     setText('rTotal', mmss(remainingTotal(now)));
     if (!RUN.paused && !tw) {
       if (sec === 10 && p.d >= 30 && p.t !== 'work') say('10초 남았어요');
-      else if (p.t === 'work' && RUN.cfg.kind === 'interval' && p.d >= 20 && sec === Math.floor(p.d / 2) && sec > 3) say('절반');
+      else if (p.t === 'work' && RUN.cfg.kind === 'interval' && p.d >= 20 && sec === Math.floor(p.d / 2) && sec > 3) say('절반 지났어요');
       // 3-2-1: 음성이 켜져 있으면 "셋, 둘, 하나", 꺼져 있으면 신호음
-      if (sec <= 3 && sec > 0 && p.d >= 5) { if (T().voice) say(countWord(sec), { tight: true, soft: true, rate: 1.25 }); else tone('tick'); }
+      if (sec <= 3 && sec > 0 && p.d >= 5) { if (T().voice) say(countWord(sec), { tight: true, soft: true, rate: 1.25, seq: { key: cdKey(RUN.cfg), i: 3 - sec, take: p.set } }); else tone('tick'); }
       else if (sec <= 2 && sec > 0 && p.d >= 3 && p.d < 5) tone('tick'); // 짧은 휴식(리피터 3초)은 말할 틈이 없어 신호음으로 예고
     }
   }
@@ -585,7 +605,7 @@ function chainAdvance() {
     const st = steps[ch.i], nc = stepRunCfg(d, st, true);
     if (!nc) { // 타이머로 할 수 없는 단계: 화면에 띄우고 멈춤
       closeRunner(); ui.focus = { date: d, i: ch.i }; renderFocus();
-      chime(); say(`다음은 ${speakName(st.name || st.t)}. 직접 하고 완료를 누르세요`, { delay: 0.9 });
+      chime(); say(LINE.byHand(st.name || st.t), { delay: 0.9 });
       return;
     }
     return startRun(nc, { date: d, id: st.id }, { date: d, i: ch.i, n: ch.n });
