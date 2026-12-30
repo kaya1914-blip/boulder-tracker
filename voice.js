@@ -38,6 +38,14 @@ function fetchVoice(id) {
   }
   return VC.bytes[id];
 }
+// 녹음의 원래 표본율(24kHz)로 풀기: 폰의 48kHz로 풀면 음질은 같은데 메모리만 두 배. 안 되는 폰은 원래 방식으로
+const VOICE_RATE = 24000;
+function decodeVoice(ab) {
+  const dec = (cx, d) => new Promise((res, rej) => { const p = cx.decodeAudioData(d, res, rej); if (p && p.catch) p.catch(rej); }); // 예전 사파리는 콜백 방식만 됨
+  const OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  try { if (OC) return dec(new OC(1, 1, VOICE_RATE), ab.slice(0)).catch(() => dec(actx, ab)); } catch (e) { /* 이 표본율을 못 씀 */ }
+  return dec(actx, ab);
+}
 // 소리 엔진(actx)이 생긴 뒤에 고른 목소리 파일을 받아 풀어 둠 (타이머 시작·미리 듣기 때)
 function prepareVoice() {
   return loadVoicePack().then(() => {
@@ -45,14 +53,14 @@ function prepareVoice() {
     if (!id || !actx || VC.ready[id] || VC.decoding[id]) return VC.decoding[id];
     const v = VC.manifest.voices[id];
     VC.decoding[id] = fetchVoice(id)
-      .then(ab => new Promise((res, rej) => actx.decodeAudioData(ab, res, rej))) // 예전 사파리는 콜백 방식만 됨
+      .then(decodeVoice)
       .then(b => {
         // mp3는 앞에 미세한 지연이 붙고 그 크기가 브라우저마다 달라서, 파일 맨 앞 기준 신호를 찾아 모든 조각 위치를 보정
         const d = b.getChannelData(0), lim = Math.min(d.length, Math.round(b.sampleRate * 1.5));
         let k = 0;
         while (k < lim && Math.abs(d[k]) < 0.15) k++;
         v.delta = k < lim ? Math.max(-0.2, Math.min(0.2, k / b.sampleRate - (v.mark || 0))) : 0;
-        VC.ready = { [id]: b }; // 풀어 둔 소리는 하나에 약 35MB → 고른 목소리 하나만 남김
+        VC.ready = { [id]: b }; // 풀어 둔 소리는 하나에 약 50MB → 고른 목소리 하나만 남김
         VC.slow = 0;
       })
       .catch(() => { VC.ready[id] = null; VC.failed = Date.now(); })
