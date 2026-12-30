@@ -25,8 +25,10 @@ async function voiceFile(req) {
   if (hit) return hit;
   const res = await fetch(req);
   if (res.status === 200) {
-    const who = u => new URL(u).pathname.replace(/-[0-9a-f]+\.mp3$/, ''); // 같은 목소리의 옛 녹음은 지움
-    for (const k of await c.keys()) if (who(k.url) === who(req.url)) await c.delete(k);
+    // 지금 앱에 없는 옛 녹음은 폰에서 지움 (하나에 2~5MB)
+    const name = u => new URL(u).pathname.split('/').pop(), ix = await (await caches.open(CACHE)).match('./voice/index.json');
+    const now = ix ? Object.values((await ix.json()).voices || {}).map(v => v.file) : null;
+    if (now && now.includes(name(req.url))) for (const k of await c.keys()) if (!now.includes(name(k.url))) await c.delete(k);
     await c.put(req, res.clone());
   }
   return res;
