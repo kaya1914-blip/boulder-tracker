@@ -24,7 +24,7 @@ OUT = os.path.join(ROOT, 'voice')
 SR = 24000
 VOICES = {  # id: (화자, 말투 지시, 이름, 설명)
     'c1': ('Sohee', '활기차고 자신감 있는 피트니스 코치처럼, 힘 있고 또렷하게 말하세요.', '활기찬 코치', '힘 있게 이끌어 주는 밝은 여성 코치'),
-    'm1': ('@ref', '', '남성 코치', '굵고 힘 있는 남성 코치'),  # 화자 대신 기준 녹음(캐시 폴더의 m1/ref.wav · ref.txt, VoiceDesign 모델로 만듦)을 따라 말함 → --tts에 Base 모델
+    'm1': ('@ref', '', '남성 코치', '굵고 힘 있는 남성 코치'), 'm2': ('@ref', '', '남성 코치 B', '낮고 단단한 남성 코치'),  # 화자 대신 기준 녹음(캐시 폴더의 m1/ref.wav · ref.txt, VoiceDesign 모델로 만듦)을 따라 말함 → --tts에 Base 모델
     'c2': ('Sohee', '차분하고 단단한 목소리의 전문 트레이너처럼, 크고 또렷하게, 군더더기 없이 말하세요.', '차분한 코치', '낮고 단단하게 말하는 여성 트레이너'),
 }
 MARK_AT, GAP = 0.30, 0.12
@@ -84,9 +84,12 @@ def script(u, take=0):
     p = u['parts']; end = '!' if u['seq'] or p[-1] in CALL or p[-1].endswith(' 끝') else '.'; s = ', '.join(spoken(x) for x in p) + end
     for a, b in SPELL[take % len(SPELL)]:
         s = s.replace(a, b)
-    return s
+    return LEAD + ', ' + s if led(u, take) else s
 
 
+# 짧은 말은 혼자 읽히면 흐려져서, 5번째 녹음부터는 문장 속에서 말하게 하고 뒷마디만 떼어 씀
+LEAD = '다음 운동은'
+led = lambda u, take: take >= 5 and not u['seq'] and len(u['parts']) == 1
 syl = lambda s: len(re.findall('[가-힣]', s))
 uid = lambda name: hashlib.sha1(name.encode()).hexdigest()[:12]
 
@@ -221,7 +224,10 @@ def check(a, us):
                 k = os.path.basename(f)[:-4]
                 if k in sc:
                     continue
-                x = np.load(f); seg = split(x, len(u['parts'])); h = hear(x / (np.abs(x).max() + 1e-9) * .7); s = score(' '.join(spoken(p) for p in u['parts']), h)
+                x = np.load(f); pre = led(u, int(k.split('_')[1])); seg = split(x, len(u['parts']) + pre)
+                if pre and seg:  # 앞마디는 버리고, 앞마디를 뺀 소리로 채점
+                    seg = seg[1:]; cut = max(0, seg[0][0] * W - int(.05 * SR))
+                h = hear((x[cut:] if pre and seg else x) / (np.abs(x).max() + 1e-9) * .7); s = score(' '.join(spoken(p) for p in u['parts']), h)
                 if seg:  # 마디마다 말 길이가 정상인지 (한 글자 0.09~0.55초)
                     r = [(e - b) / 100 / max(1, syl(spoken(p))) for (b, e), p in zip(seg, u['parts'])]
                     if min(r) < .09 or max(r) > .62:
@@ -230,7 +236,7 @@ def check(a, us):
                         s -= .4 * max(0, (seg[0][1] - seg[0][0]) / 100 / (.45 + .2 * syl(script(u))) - 1)
                 else:
                     s -= 1
-                y = PHONE(master(x)); c = score(' '.join(spoken(p) for p in u['parts']), hear(y + PHONE(pink(len(y))) * .32))
+                y = PHONE(master(x[cut:] if pre and seg else x)); c = score(' '.join(spoken(p) for p in u['parts']), hear(y + PHONE(pink(len(y))) * .32))
                 sc[k] = {'n': n, 's': round(s, 3), 'c': round(c, 3), 'h': h, 'seg': seg and [[int(b), int(e)] for b, e in seg]}
             json.dump(sc, open(fp, 'w'), ensure_ascii=False)
         best = {n: max((v['s'] for v in sc.values() if v['n'] == n), default=-1) for n in us}
