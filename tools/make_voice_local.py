@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 """녹음 음성 묶음 만들기 — API 키·호출 한도 없이 이 컴퓨터에서 (voice/index.json + voice/<id>-<지문>.mp3)
 
-Qwen3-TTS 1.7B(Apache-2.0, 한국어 화자 '소희')로 녹음하고, 음성 인식(SenseVoice)으로 받아 적어 가장 정확한 것을 고릅니다.
+Qwen3-TTS 1.7B(Apache-2.0)로 녹음하고, 음성 인식(SenseVoice)으로 받아 적어 고릅니다.
+· 모든 말이 **기준 녹음 하나의 말투를 따라 함** (tools/voice_ref/<id>.flac·txt) → 말마다 톤이 달라지지 않음. 새 운동을 넣어 다시 녹음해도 같은 목소리
 · 한 회 동작(내려·둘·셋·멈춤·올려)과 3-2-1은 **한 호흡으로 이어 말한 녹음**에서 마디 위치만 표시 → 억양이 이어짐 (낱말을 따로 만들어 붙이지 않음)
 · "휴식 1분 30초", "3세트 끝" 같은 말은 통째로 녹음
+· 여러 번 녹음해 발음이 정확하고, 말끝을 끌지 않고, 높이가 튀지 않는 것을 고름
 
 준비 (처음 한 번):
   pip install qwen-tts torch torchaudio      · pip install sherpa-onnx soundfile librosa numpy (채점용, 따로 설치해도 됨) · ffmpeg · node + playwright
-  https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice 를 폴더로 받기
-  (남성 코치는 Qwen3-TTS-12Hz-1.7B-Base)
+  https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base 를 폴더로 받기
   https://github.com/k2-fsa/sherpa-onnx/releases 의 asr-models: sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17
 쓰기:
   node tools/voice_vocab.js > 목록.json
-  python3 tools/make_voice_local.py --cache <폴더> --words 목록.json --tts <폴더> --record c1 --takes 0,1,2
-  python3 tools/make_voice_local.py --cache <폴더> --words 목록.json --asr <폴더> --check c1      # 받아 적어 채점, 모자란 것 목록 출력
-  python3 tools/make_voice_local.py --cache <폴더> --words 목록.json --pack c1,c2
+  python3 tools/make_voice_local.py --cache <폴더> --words 목록.json --tts <폴더> --record a1 --takes 0,1,2
+  python3 tools/make_voice_local.py --cache <폴더> --words 목록.json --asr <폴더> --check a1      # 받아 적어 채점, 모자란 것 목록 출력
+  python3 tools/make_voice_local.py --cache <폴더> --words 목록.json --pack a1
 """
 import argparse, glob, hashlib, json, os, re, subprocess, time
 import numpy as np
@@ -22,17 +23,13 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'voice')
 SR = 24000
-VOICES = {  # id: (화자, 말투 지시, 이름, 설명)
-    'c1': ('Sohee', '활기차고 자신감 있는 피트니스 코치처럼, 힘 있고 또렷하게 말하세요.', '활기찬 코치', '힘 있게 이끌어 주는 밝은 여성 코치'),
-    'm1': ('@ref', '', '남성 코치', '굵고 힘 있는 남성 코치'), 'm2': ('@ref', '', '남성 코치 B', '낮고 단단한 남성 코치'),  # 화자 대신 기준 녹음(캐시 폴더의 m1/ref.wav · ref.txt, VoiceDesign 모델로 만듦)을 따라 말함 → --tts에 Base 모델
-    'c2': ('Sohee', '차분하고 단단한 목소리의 전문 트레이너처럼, 크고 또렷하게, 군더더기 없이 말하세요.', '차분한 코치', '낮고 단단하게 말하는 여성 트레이너'),
-}
+VOICES = {'a1': ('편안한 코치', '부드럽고 편안하게 말해 주는 여성 목소리')}  # id: (이름, 설명). 말투는 tools/voice_ref/<id> 기준 녹음
+REF = os.path.join(ROOT, 'tools', 'voice_ref')
 MARK_AT, GAP = 0.30, 0.12
 
 SINO = ['', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구']
 NATIVE = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열']
 SAY = {'Y': '와이', 'T': '티', 'W': '더블유', 'V업': '브이 업', '엎드려 Y·T·W 레이즈': '엎드려 와이 티 더블유 레이즈'}
-CALL = {'시작', '매달려', '올려', '일어나', '당겨', '들어', '마지막', '10초 남았어요', '다음이 마지막 세트예요', '다음이 마지막 라운드예요', '완료. 수고했어요', '세션 완료. 수고했어요', '잘했어요', '휴식 끝. 다시 시작하세요'}
 
 
 def sino(n):
@@ -61,7 +58,6 @@ def units(v):
         for i in range(0, len(items), 5):
             out[f'l:{name}{i // 5}'] = {'parts': items[i:i + 5], 'seq': None}
         done.update(items)
-    lst('회', [f'{i}회' for i in range(1, 31)])
     lst('분', [f'{i}분' for i in range(1, 16)])
     lst('초', sorted((w for w in words if re.fullmatch(r'\d+초', w)), key=lambda w: int(w[:-1])))
     lst('세트', [f'{i}세트' for i in range(1, 11)])
@@ -76,20 +72,17 @@ def units(v):
 # 녹음 차례마다 표기를 바꿔 읽혀 보고 가장 또렷한 것을 씀 (외래어와 'ㅂ'으로 끝나는 말이 흐리게 읽혀서)
 SPELL = [(), (('푸시업', '푸쉬업'), ('풀업', '풀 업'), ('밍업', '밍 업'), ('토투바', '토 투 바'), ('스캡', '스켑'), ('턱걸이', '턱 걸이'), ('레그레이즈', '레그 레이즈'), ('브이 업', '브이업')),
          (('푸시업', '푸시, 업'), ('풀업', '풀, 업'), ('밍업', '밍, 업'), ('토투바', '토, 투, 바'), ('브이 업', '브이, 업'), ('풀오버', '풀 오버'), ('맥스행', '맥스 행')),
-         (('푸시업', '푸시 업'), ('풀업', '푸럽'), ('토투바', '토투 바'), ('브이 업', '브이! 업'), ('풀오버', '푸로버'), ('록오프', '로고프'), ('레그레이즈', '레그 레이즈'))]
+         (('푸시업', '푸시 업'), ('풀업', '푸럽'), ('토투바', '토투 바'), ('브이 업', '브이어업'), ('풀오버', '푸로버'), ('록오프', '로고프'), ('레그레이즈', '레그 레이즈'))]
 
 
 def script(u, take=0):
-    """읽힐 글. 묶음은 쉼표로 이어 한 호흡으로, 부르는 말은 힘 있게"""
-    p = u['parts']; end = '!' if u['seq'] or p[-1] in CALL or p[-1].endswith(' 끝') else '.'; s = ', '.join(spoken(x) for x in p) + end
+    """읽힐 글. 묶음은 쉼표로 이어 한 호흡으로. 느낌표를 쓰면 외치듯 읽어서 쓰지 않음"""
+    s = ', '.join(spoken(x) for x in u['parts']).replace('!', '.') + '.'
     for a, b in SPELL[take % len(SPELL)]:
         s = s.replace(a, b)
-    return LEAD + ', ' + s if led(u, take) else s
+    return s
 
 
-# 짧은 말은 혼자 읽히면 흐려져서, 5번째 녹음부터는 문장 속에서 말하게 하고 뒷마디만 떼어 씀
-LEAD = '다음 운동은'
-led = lambda u, take: take >= 5 and not u['seq'] and len(u['parts']) == 1
 syl = lambda s: len(re.findall('[가-힣]', s))
 uid = lambda name: hashlib.sha1(name.encode()).hexdigest()[:12]
 
@@ -100,15 +93,15 @@ def record(a, us):
     torch.set_num_threads(a.threads)
     m = Qwen3TTSModel.from_pretrained(a.tts, device_map='cpu', dtype=torch.bfloat16, attn_implementation='sdpa')
     for vid in a.record.split(','):
-        spk, ins = VOICES[vid][:2]; d = os.path.join(a.cache, vid); os.makedirs(d, exist_ok=True)
-        ref = m.create_voice_clone_prompt(ref_audio=f'{d}/ref.wav', ref_text=open(f'{d}/ref.txt').read().strip()) if spk == '@ref' else None
+        d = os.path.join(a.cache, vid); os.makedirs(d, exist_ok=True)
+        ref = m.create_voice_clone_prompt(ref_audio=f'{REF}/{vid}.flac', ref_text=open(f'{REF}/{vid}.txt', encoding='utf8').read().strip())
         for take in map(int, a.takes.split(',')):
             todo = [n for n in us if not os.path.exists(f'{d}/{uid(n)}_{take}.npy') and (not a.only or n in a.only)]
             todo.sort(key=lambda n: len(us[n]['parts']) * 4 + syl(script(us[n])))
             for i in range(0, len(todo), a.batch):
                 b = todo[i:i + a.batch]; tx = [script(us[n], take) for n in b]; torch.manual_seed(1000 * take + i); t = time.time()
                 kw = {'text': tx, 'language': ['Korean'] * len(b), 'max_new_tokens': int(12.5 * max(1.5 + .32 * syl(x) + .55 * x.count(',') for x in tx))}
-                w, sr = m.generate_voice_clone(voice_clone_prompt=ref * len(b), **kw) if ref else m.generate_custom_voice(speaker=[spk] * len(b), instruct=[ins] * len(b), **kw)
+                w, sr = m.generate_voice_clone(voice_clone_prompt=ref * len(b), **kw)
                 assert sr == SR
                 for n, x in zip(b, w):
                     np.save(f'{d}/{uid(n)}_{take}.npy', np.asarray(x, dtype=np.float32))
@@ -215,6 +208,13 @@ def pink(n, rng=np.random.default_rng(1)):
     return y / np.sqrt((y ** 2).mean())
 
 
+def pitch(x):
+    """[목소리 높이 중앙값(Hz), 억양 폭(반음)]"""
+    import librosa
+    f, on, _ = librosa.pyin(np.asarray(x, dtype=np.float32), fmin=110, fmax=480, sr=SR, frame_length=1536, hop_length=384); f = f[on & ~np.isnan(f)]
+    return [round(float(np.median(f))), round(float(12 * np.log2(np.percentile(f, 90) / np.percentile(f, 10))), 1)] if len(f) > 4 else None
+
+
 def check(a, us):
     hear = load_asr(a.asr)
     for vid in a.check.split(','):
@@ -224,20 +224,16 @@ def check(a, us):
                 k = os.path.basename(f)[:-4]
                 if k in sc:
                     continue
-                x = np.load(f); pre = led(u, int(k.split('_')[1])); seg = split(x, len(u['parts']) + pre)
-                if pre and seg:  # 앞마디는 버리고, 앞마디를 뺀 소리로 채점
-                    seg = seg[1:]; cut = max(0, seg[0][0] * W - int(.05 * SR))
-                h = hear((x[cut:] if pre and seg else x) / (np.abs(x).max() + 1e-9) * .7); s = score(' '.join(spoken(p) for p in u['parts']), h)
+                x = np.load(f); seg = split(x, len(u['parts']))
+                h = hear(x / (np.abs(x).max() + 1e-9) * .7); s = score(' '.join(spoken(p) for p in u['parts']), h)
                 if seg:  # 마디마다 말 길이가 정상인지 (한 글자 0.09~0.55초)
                     r = [(e - b) / 100 / max(1, syl(spoken(p))) for (b, e), p in zip(seg, u['parts'])]
                     if min(r) < .09 or max(r) > .62:
                         s -= .2
-                    if len(seg) == 1:  # 통째로 하는 말은 늘어지지 않게 (보통 0.45초 + 글자당 0.2초)
-                        s -= .4 * max(0, (seg[0][1] - seg[0][0]) / 100 / (.45 + .2 * syl(script(u))) - 1)
                 else:
                     s -= 1
-                y = PHONE(master(x[cut:] if pre and seg else x)); c = score(' '.join(spoken(p) for p in u['parts']), hear(y + PHONE(pink(len(y))) * .32))
-                sc[k] = {'n': n, 's': round(s, 3), 'c': round(c, 3), 'h': h, 'seg': seg and [[int(b), int(e)] for b, e in seg]}
+                y = PHONE(master(x)); c = score(' '.join(spoken(p) for p in u['parts']), hear(y + PHONE(pink(len(y))) * .32))
+                sc[k] = {'n': n, 's': round(s, 3), 'c': round(c, 3), 'h': h, 'p': seg and pitch(x[seg[0][0] * W:seg[-1][1] * W]), 'seg': seg and [[int(b), int(e)] for b, e in seg]}
             json.dump(sc, open(fp, 'w'), ensure_ascii=False)
         best = {n: max((v['s'] for v in sc.values() if v['n'] == n), default=-1) for n in us}
         low = {n: b for n, b in best.items() if b < a.want}
@@ -245,8 +241,8 @@ def check(a, us):
 
 
 # ---------- 크기 맞추기 ----------
-# 자연스러움(UTMOS)과 소음 속 받아쓰기 정확도를 같이 재서 고른 값. -8은 3.4점·0.86, -10은 3.7점·0.61 (원본 3.7점)
-TARGET = -8.0   # 말마다 가장 크게 들리는 0.2초의 크기(귀 감도 보정, LUFS)
+# 부드러움이 먼저: 자음 강조(1.5dB)와 눌러 키우기를 약하게. 세게 하면 소음 속에서는 더 들리지만 말투가 딱딱하고 날카롭게 들림
+TARGET = -10.5  # 말마다 가장 크게 들리는 0.2초의 크기(귀 감도 보정, LUFS)
 CEIL = 0.89     # 최대치 -1dB
 
 
@@ -257,8 +253,8 @@ def fft_eq(x, curve):
 
 # 귀 감도(K-weighting 근사): 낮은 소리는 덜, 2kHz 위는 조금 더
 KW = lambda f: 4 / (1 + (1500 / f) ** 2) - 10 * np.log10(1 + (38 / f) ** 4)
-# 말소리 다듬기: 폰 스피커가 못 내는 150Hz 아래는 빼고(그만큼 더 크게 키울 수 있음), 자음이 들리는 2~5kHz를 올려 또렷하게
-VOICE_EQ = lambda f: 5.0 * np.exp(-(np.log2(f / 3200) / 0.9) ** 2) - 1.5 * np.exp(-(np.log2(f / 350) / 0.7) ** 2) - 10 * np.log10(1 + (150 / f) ** 6)
+# 말소리 다듬기: 폰 스피커가 못 내는 120Hz 아래는 빼고, 자음을 살짝만 올리고, '스·츠' 소리는 살짝 줄임
+VOICE_EQ = lambda f: 1.5 * np.exp(-(np.log2(f / 2600) / 0.9) ** 2) - 2.0 * np.exp(-(np.log2(f / 6500) / 0.5) ** 2) - 10 * np.log10(1 + (120 / f) ** 6)
 
 
 def loud(x):
@@ -266,7 +262,7 @@ def loud(x):
     return -0.691 + 10 * np.log10((c[w:] - c[:-w]).max() / w + 1e-12)
 
 
-def compress(x, ratio=2.0, over=12):
+def compress(x, ratio=1.5, over=12):
     """작은 소리와 큰 소리 차이를 줄임 (말끝이 작아져 안 들리는 것 방지). 숨소리·여운은 키우지 않음"""
     n = SR // 200; e = np.sqrt(np.convolve(x ** 2, np.ones(n * 2) / (n * 2), 'same') + 1e-10)
     db = 20 * np.log10(e); thr = db.max() - over
@@ -283,10 +279,10 @@ def limit(x):
     return np.clip(x * np.minimum(g, 1), -CEIL, CEIL)
 
 
-def master(x):
+def master(x, target=TARGET):
     x = compress(fft_eq(np.asarray(x, dtype=float), VOICE_EQ)); y, gain = x, 0.0
     for _ in range(8):
-        y = limit(x * 10 ** (gain / 20)); d = TARGET - loud(y)
+        y = limit(x * 10 ** (gain / 20)); d = target - loud(y)
         if abs(d) < 0.1:
             break
         gain += d
@@ -298,11 +294,17 @@ def master(x):
 def choose(cache, vid, us, ntake=2):
     """{말: 소리}, {묶음: [[마디 소리…], …]}"""
     d = os.path.join(cache, vid); sc = json.load(open(f'{d}/score.json')); clips, seqs, frag = {}, {}, {}
+    mid = float(np.median([v['p'][0] for v in sc.values() if v['p'] and v['s'] >= .9]))  # 이 목소리의 보통 높이
+
+    def cost(v):  # 작을수록 좋음: 틀린 발음 · 소음 속에서 안 들림 · 말끝을 끎 · 높이가 튐(특히 "2회") · 밋밋함
+        sec = [(b - a) / 100 / (.16 + .14 * syl(spoken(w))) for (a, b), w in zip(v['seg'], us[v['n']]['parts'])]; hz, rng = v['p'] or (mid * 1.3, 0)
+        up = 12 * np.log2(hz / mid)
+        return (1 - v['s']) * 3 + (1 - v['c']) * .3 + float(np.mean([max(0, q - 1) for q in sec])) * .8 + max(0, abs(up) - 1) * .1 + max(0, 3 - rng) * .05 + (max(0, up) * .1 if re.fullmatch(r'w:\d+회', v['n']) else 0)
     for n, u in us.items():
-        c = sorted((v['s'] + .15 * v['c'], k) for k, v in sc.items() if v['n'] == n and v['seg'])[::-1]  # 정확도 먼저, 비슷하면 소음 속에서 잘 들리는 것
+        c = sorted((cost(v), k) for k, v in sc.items() if v['n'] == n and v['seg'])
         if not c or sc[c[0][1]]['s'] < .5:
             print('  쓸 녹음 없음:', n); continue
-        good = [k for s, k in c if sc[k]['s'] >= .9 and s >= c[0][0] - .12][:ntake if u['seq'] else 1] or [c[0][1]]
+        good = [k for s, k in c if sc[k]['s'] >= .9 and s <= c[0][0] + .25][:ntake if u['seq'] else 1] or [c[0][1]]
         takes = []
         for k in good:
             x, seg = np.load(f'{d}/{k}.npy'), sc[k]['seg']
@@ -315,7 +317,7 @@ def choose(cache, vid, us, ntake=2):
             clips.update(zip(u['parts'], takes[0]))
     for w, ys in frag.items():  # 묶음에만 나온 말(내려·올려…)은 가장 정확한 묶음에서 한 마디를 가져와 따로도 둠
         if w not in clips:
-            mid = np.median([q[1] for q in ys]); clips[w] = min(ys, key=lambda t: (-t[0], abs(t[1] - mid)))[2]
+            m = np.median([q[1] for q in ys]); clips[w] = min(ys, key=lambda t: (t[0], abs(t[1] - m)))[2]
     return clips, seqs
 
 
@@ -328,12 +330,12 @@ def pack(vid, clips, seqs):
     def put(y):
         r = [round(at[0] / SR, 4), round(len(y) / SR, 4)]; out.extend([y, sil(GAP)]); at[0] += len(y) + int(GAP * SR)
         return r
-    pos = {p: put(master(x)) for p, x in sorted(clips.items())}
+    pos = {p: put(master(x, TARGET - (2 if re.fullmatch(r'\d+회', p) else 0))) for p, x in sorted(clips.items())}  # 회차는 동작 말보다 살짝 작게
     sq = {k: [[put(master(y)) for y in t] for t in ts] for k, ts in sorted(seqs.items())}
     pcm = np.concatenate(out).astype(np.float32); tmp = os.path.join(OUT, vid + '.mp3')
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-codec:a', 'libmp3lame', '-b:a', '64k', tmp], input=pcm.tobytes(), check=True)
     name = f"{vid}-{hashlib.sha1(open(tmp, 'rb').read()).hexdigest()[:8]}.mp3"; os.rename(tmp, os.path.join(OUT, name))
-    return {'label': VOICES[vid][2], 'desc': VOICES[vid][3], 'file': name, 'mark': MARK_AT, 'clips': pos, 'seqs': sq}
+    return {'label': VOICES[vid][0], 'desc': VOICES[vid][1], 'file': name, 'mark': MARK_AT, 'clips': pos, 'seqs': sq}
 
 
 def main():
