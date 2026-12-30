@@ -3,7 +3,7 @@
 
 // ---------- 저장 ----------
 const KEY = 'bt.v1';
-const APP_VERSION = 'v66'; // 배포할 때 sw.js의 CACHE와 함께 올림
+const APP_VERSION = 'v67'; // 배포할 때 sw.js의 CACHE와 함께 올림
 function freshState() {
   return normalize({ v: 1, settings: {}, days: {}, weeks: {}, meta: {}, timer: {} });
 }
@@ -714,7 +714,7 @@ function weekStrip(date, target) {
 
 const GEAR = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.5 3h-5l-.4 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2l.4 2.6h5l.4-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>';
 function appbar(eyebrow, title, act, extra = '') {
-  // 설정은 하단 탭 대신 모든 화면 오른쪽 위 톱니바퀴 (하단은 운동·식단·타이머·기록·주간·셋팅)
+  // 설정은 하단 탭 대신 모든 화면 오른쪽 위 톱니바퀴 (하단은 운동·식단·타이머·기록·셋팅 5칸 — 타이머가 가운데. 주간은 기록 안)
   const gear = `<button class="nav-btn gear ${ui.tab === 'settings' ? 'on' : ''}" data-act="tab" data-tab="settings" aria-label="설정">${GEAR}</button>`;
   return `<header class="appbar">
     <div class="ab-l"><div class="eyebrow">${eyebrow}</div><h1 class="ab-title">${title}</h1></div>
@@ -1093,6 +1093,7 @@ function renderFocus() {
 
 // ---------- 탭: 기록 ----------
 function viewRecord() {
+  if (ui.recView === 'week') return viewWeek();
   if (ui.recView === 'out') return appbar('<span class="eb-tag">OUTDOOR</span> 자연 바위', '자연 볼더링 기록', null) + recSeg() + outdoorView();
   if (ui.recView === 'bench') return appbar('<span class="eb-tag">TEST</span> 체중 대비 근력', '체력 측정', null) + recSeg() + benchView();
   const d = ui.recDate, x = day(d);
@@ -1127,7 +1128,7 @@ function viewWeek() {
   const nextW = w + 1, nc = weekCfg(nextW), nm = addDays(mon, 7);
   const nHang = hangFor(nm);
   const eyebrow = `<span class="eb-tag">${w < 1 ? 'PRE' : 'WEEK ' + w}</span> ${md(mon)} – ${md(sun)}${v.ended ? '' : ' · 진행 중'}`;
-  return appbar(eyebrow, w < 1 ? '준비 기간' : cfg.goal, 'weeknav') + weekStrip(mon, 'today') +
+  return appbar(eyebrow, w < 1 ? '준비 기간' : cfg.goal, 'weeknav') + recSeg() + weekStrip(mon, 'today') +
     `<section class="stats">
       <div class="stat">${ring(s.gymDone / goalGym, 64, 6, 'r-gym', `<b>${s.gymDone}</b><small>/${goalGym}</small>`)}<span>암장</span></div>
       <div class="stat">${ring(s.done / (s.busy ? 2 : 5), 64, 6, 'r-ses', `<b>${s.done}</b><small>/${s.busy ? 2 : 5}</small>`)}<span>세션</span></div>
@@ -1358,13 +1359,16 @@ function applyTheme() {
 if (darkMQ && darkMQ.addEventListener) darkMQ.addEventListener('change', applyTheme);
 function themeCard() {
   const t = state.meta.theme || 'system';
-  return `<section class="card"><div class="card-h"><h2>화면 테마</h2></div>
+  return `<section class="card"><div class="card-h"><h2>화면과 버튼</h2></div>
     <div class="seg theme-seg" role="group" aria-label="화면 테마">${[['system', '시스템'], ['light', '라이트'], ['dark', '다크']].map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-act="theme" data-v="${k}" aria-pressed="${t === k}">${l}</button>`).join('')}</div>
-    <p class="hint">시스템은 폰의 다크 모드 설정을 따라갑니다.</p></section>`;
+    <p class="hint">시스템은 폰의 다크 모드 설정을 따라갑니다.</p>
+    <h3 class="h3">버튼 진동</h3>
+    <div class="seg theme-seg" role="group" aria-label="버튼 진동">${HAPTICS.map(([v, l]) => `<button class="${hapticMs() === v ? 'on' : ''}" data-act="haptic" data-v="${v}" aria-pressed="${hapticMs() === v}">${l}</button>`).join('')}</div>
+    <p class="hint">버튼을 누를 때 짧게 떨립니다. ${navigator.vibrate ? '안 느껴지면 폰 설정의 진동 세기를 올려 보세요.' : IOS_TAP ? '아이폰은 iOS 버전에 따라 떨림이 없을 수 있고, 세기는 조절되지 않습니다.' : '이 기기의 브라우저는 진동을 지원하지 않아 눌리는 움직임만 보입니다.'}</p></section>`;
 }
 
 // ---------- 렌더 ----------
-const VIEWS = { today: viewToday, diet: viewDiet, record: viewRecord, week: viewWeek, settings: viewSettings };
+const VIEWS = { today: viewToday, diet: viewDiet, record: viewRecord, settings: viewSettings };
 // 화면을 그리다 오류가 나도 빈 화면 대신: 기록 꺼내기·되돌리기
 function rescueCard(e) {
   if (ui.snaps === undefined && typeof snapTake === 'function') snapTake().then(render);
@@ -1386,7 +1390,7 @@ function render() {
 
 // ---------- 설정: 자주 쓰는 순서로 놓고 접기 ----------
 // 카드 제목 기준. 목록에 없는 카드는 그 뒤에 원래 순서대로. 펼친 카드는 기억(state.meta.setOpen)
-const SETTINGS_ORDER = ['식단 목표', '회사 급식', '체중 목표', '내 정보', '내 클라이밍 레벨', '나는 어떤 클라이머?', '내 운동 기구', 'Claude 주간 분석', '백업', '화면 테마', '진행표', '자동 조정 규칙'];
+const SETTINGS_ORDER = ['식단 목표', '회사 급식', '체중 목표', '내 정보', '내 클라이밍 레벨', '나는 어떤 클라이머?', '내 운동 기구', 'Claude 주간 분석', '백업', '화면과 버튼', '진행표', '자동 조정 규칙'];
 function foldSettings() {
   const main = document.getElementById('main'), foot = main.querySelector(':scope > .foot');
   const open = (state.meta.setOpen = isObj(state.meta.setOpen) ? state.meta.setOpen : {});
@@ -1430,6 +1434,34 @@ function toast(msg, act) {
 }
 
 // ---------- 이벤트 ----------
+// ---------- 버튼 진동 ----------
+// 누를 때마다 짧게. 처리 함수보다 먼저(capture) 울려서, 타이머 시작처럼 더 센 진동이 있으면 그쪽이 이김
+const HAPTICS = [[0, '끄기'], [10, '약하게'], [18, '보통'], [32, '세게']];
+const hapticMs = () => HAPTICS.some(([v]) => v === state.meta.haptic) ? state.meta.haptic : 18;
+function haptic(p) {
+  const ms = hapticMs();
+  if (!ms) return;
+  if (!navigator.vibrate) return iosTap();
+  try { navigator.vibrate(Array.isArray(p) ? p : p ? Math.round(ms * p) : ms); } catch (e) { /* 미지원 */ }
+}
+// 아이폰은 진동 기능이 막혀 있음 → 보이지 않는 스위치를 대신 눌러 "톡" 소리 없는 떨림을 냄 (iOS 18쯤부터, 버전에 따라 안 될 수 있음)
+const IOS_TAP = !navigator.vibrate && /iPhone|iPad|iPod/.test(navigator.userAgent);
+let tapLabel = null;
+function iosTap() {
+  if (!IOS_TAP) return;
+  if (!tapLabel) {
+    tapLabel = document.createElement('label'); tapLabel.ariaHidden = 'true'; tapLabel.style.display = 'none';
+    const i = document.createElement('input'); i.type = 'checkbox'; i.setAttribute('switch', ''); tapLabel.appendChild(i);
+    document.head.appendChild(tapLabel);
+  }
+  tapLabel.click();
+}
+document.addEventListener('click', e => {
+  if (!e.isTrusted) return; // 사람이 누른 것만 (위의 스위치 누르기 포함해 코드가 누른 것은 제외)
+  const b = e.target.closest('button, a[href], summary, select, input[type="checkbox"], input[type="radio"]');
+  if (b && !b.disabled) haptic(b.matches('.btn-start, .btn-xl, .r-play, .fab, .tab-fab') ? 1.6 : 1);
+}, true);
+
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
@@ -1470,7 +1502,7 @@ document.addEventListener('click', e => {
       const steps = getSteps(x.session, ui.focus.date);
       let n = steps.findIndex((st, k) => k > ui.focus.i && !st.skip && !x.checks[st.id]);
       ui.focus.i = n < 0 ? steps.length : n;
-      if (navigator.vibrate) try { navigator.vibrate(30); } catch (err) { /* 미지원 */ }
+      haptic([20, 60, 35]); // 끝냈다는 느낌: 두 번
       return commit();
     }
     case 'prep-edit': ui.prepEdit = !ui.prepEdit; return render();
@@ -1552,6 +1584,7 @@ document.addEventListener('click', e => {
     case 'grade-sys': state.settings.gradeSys = b.dataset.v; state.settings.gradeColor = null; return commit();
     case 'prep-fold': state.meta.prepFold = !state.meta.prepFold; return commit();
     case 'set-v': state.settings[b.dataset.k] = b.dataset.v; return commit();
+    case 'haptic': state.meta.haptic = +b.dataset.v; save(); render(); return haptic();
     case 'theme': state.meta.theme = b.dataset.v; save(); applyTheme(); return render();
     case 'export': return exportData();
     case 'import': return document.getElementById('importFile').click();

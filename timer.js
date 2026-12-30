@@ -144,14 +144,13 @@ function buildPhases(c) {
 }
 const totalSec = c => buildPhases(Object.assign({ kind: 'hang' }, c)).reduce((a, p) => a + p.d, 0);
 function phaseName(p, c) {
-  if (p.t === 'prep') return ['READY', '준비'];
-  if (c.kind === 'tempo' && p.t === 'work') return ['TEMPO', p.lab];
-  if (p.t === 'gap') return ['NEXT', p.last ? '마지막 1회' : `다음 ${p.rep}회`];
-  if (c.kind === 'tempo' && p.t === 'rest') return ['SWITCH', p.note || '전환'];
-  if (p.t === 'work') return c.kind === 'hang' ? ['HANG', '매달리기'] : ['WORK', c.workLabel || '운동'];
-  const bySet = c.kind === 'hang' || c.kind === 'tempo';
-  if (p.t === 'setrest') return [bySet ? 'SET REST' : 'ROUND REST', bySet ? '세트 휴식' : '라운드 휴식'];
-  return ['REST', '휴식'];
+  if (p.t === 'prep') return '준비';
+  if (c.kind === 'tempo' && p.t === 'work') return p.lab;
+  if (p.t === 'gap') return p.last ? '마지막 1회' : `다음 ${p.rep}회`;
+  if (c.kind === 'tempo' && p.t === 'rest') return p.note || '전환';
+  if (p.t === 'work') return c.kind === 'hang' ? '매달리기' : c.workLabel || '운동';
+  if (p.t === 'setrest') return c.kind === 'hang' || c.kind === 'tempo' ? '세트 휴식' : '라운드 휴식';
+  return '휴식';
 }
 
 // ---------- 소리·진동·화면 ----------
@@ -328,7 +327,7 @@ function bgStop() {
 }
 function lockInfo(now) {
   if (!('mediaSession' in navigator) || !RUN.on || RUN.done || !window.MediaMetadata) return;
-  const p = RUN.phases[RUN.i], c = RUN.cfg, ko = phaseName(p, c)[1];
+  const p = RUN.phases[RUN.i], c = RUN.cfg, ko = phaseName(p, c);
   const left = Math.max(0, (RUN.paused ? RUN.remain : RUN.end - now) / 1000);
   try {
     navigator.mediaSession.metadata = new MediaMetadata({
@@ -378,19 +377,22 @@ function startRun(cfg, from, chain) {
 function beginPhase(at) {
   const p = RUN.phases[RUN.i];
   RUN.end = at + p.d * 1000; RUN.lastSec = null;
-  const [en, ko] = phaseName(p, RUN.cfg);
   const el = document.getElementById('runner');
   el.className = `runner ph-${p.t}${RUN.paused ? ' paused' : ''}`;
-  setText('rPhase', en); setText('rSub', ko);
   const c = RUN.cfg, single = c.kind === 'rest';
+  paintLabel(p);
+  setText('rSub', c.kind === 'tempo' && p.n && c.reps > 1 ? `${c.reps}회 중` : '');
   setText('rSet', single ? '' : `${p.set}/${c.sets}`);
   setText('rRep', single ? '' : `${p.rep}/${c.reps}`);
-  const grip = c.kind === 'tempo' ? ([p.part, p.side].filter(Boolean).join(' · ') || c.title || '') : c.kind === 'hang' ? [c.grips[(p.t === 'setrest' ? p.set : p.set - 1)] || '', c.load].filter(Boolean).join(' · ') : (c.title || '');
-  setText('rGrip', c.chainRest ? '다음 · ' + c.next : p.t === 'setrest' && c.kind === 'hang' ? '다음 세트 · ' + grip : grip);
+  paintSegs(p, c);
+  // 안내 줄: 제목과 같은 말은 되풀이하지 않음
+  const grip = c.kind === 'tempo' ? [p.part, p.side].filter(Boolean).join(' · ') : c.kind === 'hang' ? c.grips[(p.t === 'setrest' ? p.set : p.set - 1)] || '' : '';
+  setText('rGripK', c.chainRest ? '다음 운동' : c.kind === 'hang' ? [p.t === 'setrest' ? '다음 세트' : '이번 세트', c.load].filter(Boolean).join(' · ') : '');
+  setText('rGrip', c.chainRest ? c.next : grip);
   const rb = c.kind === 'hang' && document.getElementById('rBoard');
   if (rb) { const g = c.grips[(p.t === 'setrest' ? p.set : p.set - 1)] || ''; if (rb.dataset.g !== g) { rb.dataset.g = g; rb.innerHTML = boardSvg(board(), [g]); } }
   const nx = RUN.phases[RUN.i + 1];
-  setText('rNext', c.chainRest ? (c.nextD || '') : nx ? `다음 · ${nx.t === 'gap' ? (nx.last ? '마지막 1회' : nx.rep + '회') : phaseName(nx, c)[1]}${nx.n ? '' : ' ' + durText(nx.d)}` : single ? '' : '마지막');
+  setText('rNext', c.chainRest ? (c.nextD || '') : nx ? `다음 · ${nx.t === 'gap' ? (nx.last ? '마지막 1회' : nx.rep + '회') : phaseName(nx, c)}${nx.n ? '' : ' ' + durText(nx.d)}` : single ? '' : '마지막');
   document.getElementById('rPlus').hidden = p.t === 'work' || p.t === 'gap';
   // 신호
   const prev = RUN.phases[RUN.i - 1];
@@ -421,7 +423,17 @@ function tempoSignal(p, prev, c) {
   else if (p.t === 'setrest') { tone('rest'); buzz([80, 60, 80]); say(`${p.set}세트 끝. 휴식 ${durSpeak(p.d)}`, { delay: 0.4 }); }
   else if (p.t === 'prep') say(`준비. ${speakName(c.title)}${c.side ? '. 왼쪽' : ''}`);
 }
-function setText(id, v) { const e = document.getElementById(id); if (e) e.textContent = v; }
+function setText(id, v) { const e = document.getElementById(id); if (e && e.textContent !== v) e.textContent = v; }
+// 원 안의 이름표. 템포는 "내리기 2/3"처럼 몇 박째인지까지
+function paintLabel(p, beat) {
+  setText('rPhase', RUN.paused ? '일시정지' : phaseName(p, RUN.cfg) + (beat && p.n > 1 ? ` ${beat}/${p.n}` : ''));
+}
+// 위쪽 진행 막대: 세트마다 한 칸 (한 세트뿐이면 반복마다 한 칸), 지금 칸은 진행한 만큼 채움
+const segCount = c => c.sets > 1 ? c.sets : c.reps <= 20 ? c.reps : 1;
+function paintSegs(p, c) {
+  const bySet = c.sets > 1, now = p.t === 'prep' ? 0 : p.t === 'setrest' ? p.set : bySet ? p.set - 1 + (p.rep - 1) / c.reps : p.rep - 1;
+  document.querySelectorAll('#rSegs i').forEach((e, i) => { e.style.setProperty('--p', Math.max(0, Math.min(1, now - i)).toFixed(2)); e.classList.toggle('on', p.t !== 'prep' && Math.floor(now) === i); });
+}
 function remainingTotal(now) {
   let s = Math.max(0, (RUN.paused ? RUN.remain : RUN.end - now) / 1000);
   for (let k = RUN.i + 1; k < RUN.phases.length; k++) s += RUN.phases[k].d;
@@ -456,7 +468,7 @@ function tickCore() {
     if (p.t === 'work') {
       const k = Math.floor((el + speakLead()) / bms);
       if (!RUN.paused && k >= 1 && k < p.n) { if (T().voice) cueOnce(RUN.i, k); else if (!RUN.cued.has(RUN.i + ':' + k)) { RUN.cued.add(RUN.i + ':' + k); tone('tick'); } }
-      setText('rSub', p.n > 1 ? `${p.lab} ${Math.max(1, Math.min(p.n, Math.floor(el / bms) + 1))} / ${p.n}` : p.lab);
+      paintLabel(p, Math.max(1, Math.min(p.n, Math.floor(el / bms) + 1)));
     }
   }
   if (RUN.cfg.kind === 'tempo' && !RUN.paused && T().voice && nx && nx.n && rem <= speakLead()) cueOnce(RUN.i + 1, 0);
@@ -485,6 +497,7 @@ function togglePause() {
   else { RUN.paused = true; RUN.remain = Math.max(0, RUN.end - now); }
   document.getElementById('runner').classList.toggle('paused', RUN.paused);
   document.getElementById('rPause').innerHTML = RUN.paused ? ic('play', 'fill') : PAUSE_IC;
+  paintLabel(RUN.phases[RUN.i]);
   RUN.lastSec = null;
   lockInfo(now);
   if (RUN.paused) say('일시정지');
@@ -517,24 +530,26 @@ function buildRunner() {
   const el = document.getElementById('runner'), c = RUN.cfg;
   el.hidden = false;
   document.body.classList.add('lock');
+  const segs = segCount(c), n = (k, id, total) => total > 1 ? `<span>${k} <b id="${id}"></b></span>` : '';
   el.innerHTML = `
-    <div class="r-top"><button class="r-icon" data-act="r-stop" aria-label="그만하기">${ic('close')}</button><div class="r-title">${esc(c.title || '타이머')}${RUN.chain ? `<small class="r-chain">연속 진행 · ${RUN.chain.i + 1}/${RUN.chain.n} 단계</small>` : ''}</div><div class="r-total"><small>남은</small><span id="rTotal">0:00</span></div></div>
-    <div class="r-meta" ${c.kind === 'rest' ? 'hidden' : ''}><div><span>${c.kind === 'interval' ? 'ROUND' : 'SET'}</span><b id="rSet"></b></div><div><span>REP</span><b id="rRep"></b></div></div>
-    <div class="r-ring">
+    <div class="r-top"><button class="r-icon" data-act="r-stop" aria-label="그만하기">${ic('close')}</button><div class="r-title">${esc(c.title || '타이머')}${RUN.chain ? `<small class="r-chain">연속 진행 · ${RUN.chain.i + 1}/${RUN.chain.n} 단계</small>` : ''}</div><div class="r-total"><small>전체 남은</small><span id="rTotal">0:00</span></div></div>
+    <div class="r-prog">${segs > 1 ? `<div class="r-segs" id="rSegs" aria-hidden="true">${'<i></i>'.repeat(segs)}</div>` : ''}<div class="r-meta">${n(c.kind === 'interval' ? '라운드' : '세트', 'rSet', c.sets)}${n('반복', 'rRep', c.reps)}</div></div>
+    <div class="r-main"><div class="r-ring">
       <svg viewBox="0 0 300 300" aria-hidden="true"><circle cx="150" cy="150" r="${ARC_R}" class="r-bg"/><circle id="rArc" cx="150" cy="150" r="${ARC_R}" class="r-arc" stroke-dasharray="${ARC_C.toFixed(1)}" transform="rotate(-90 150 150)"/></svg>
       <div class="r-center"><div class="r-phase" id="rPhase"></div><div class="r-num" id="rNum" role="timer" aria-live="off"></div><div class="r-sub" id="rSub"></div></div>
+    </div></div>
+    <div class="r-info">
+      ${c.kind === 'tempo' ? `<div class="r-tempo" id="rTempo">${c.tempo.map(([l, d], k) => `<i data-k="${k}">${esc(l)}${d > 1 ? `<small>${d}</small>` : ''}</i>`).join('')}</div>` : ''}
+      <div class="r-gripk" id="rGripK"></div><div class="r-grip" id="rGrip"></div>
+      ${c.kind === 'hang' && board().holds ? '<div class="r-board" id="rBoard"></div>' : ''}
+      <div class="r-next" id="rNext"></div>
     </div>
-    <div class="r-grip" id="rGrip"></div>
-    ${c.kind === 'hang' && board().holds ? '<div class="r-board" id="rBoard"></div>' : ''}
-    ${c.kind === 'tempo' ? `<div class="r-tempo" id="rTempo">${c.tempo.map(([l, d], k) => `<i data-k="${k}">${esc(l)}${d > 1 ? ' ' + d : ''}</i>`).join('')}</div>` : ''}
-    <div class="r-next" id="rNext"></div>
     <div class="r-ctrl">
       <button class="r-icon lg" data-act="r-prev" aria-label="이전 단계">${ic('chevL')}</button>
       <button class="r-play" id="rPause" data-act="r-pause" aria-label="일시정지/재개">${PAUSE_IC}</button>
       <button class="r-icon lg" data-act="r-next" aria-label="다음 단계">${ic('chevR')}</button>
     </div>
-    ${c.kind === 'tempo' ? `<div class="r-speed" role="group" aria-label="카운터 속도"><button data-act="r-beat" data-d="0.1">느리게</button><b id="rBeat" aria-live="polite">${beatText()}</b><button data-act="r-beat" data-d="-0.1">빠르게</button></div>` : ''}
-    <button class="r-plus" id="rPlus" data-act="r-plus">+15초</button>`;
+    <div class="r-extra">${c.kind === 'tempo' ? `<div class="r-speed" role="group" aria-label="카운터 속도"><button data-act="r-beat" data-d="0.1">느리게</button><b id="rBeat" aria-live="polite">${beatText()}</b><button data-act="r-beat" data-d="-0.1">빠르게</button></div>` : ''}<button class="r-plus" id="rPlus" data-act="r-plus">+15초</button></div>`;
 }
 // ---------- 연속 진행: 운동 → 휴식 → 다음 운동을 자동으로 ----------
 // 단계 하나를 타이머 설정으로. 타이머가 없는 단계(워밍업 5분·정리 3분)는 연속 진행에서 제목의 분만큼 카운트다운
@@ -617,7 +632,7 @@ function finishRun(stopped) {
   const el = document.getElementById('runner');
   el.className = 'runner ph-done';
   el.innerHTML = `
-    <div class="r-top"><span class="r-icon ghost"></span><div class="r-title">${esc(c.title || '타이머')}</div><span class="r-icon ghost"></span></div>
+    <div class="r-top"><div class="r-title">${esc(c.title || '타이머')}</div></div>
     <div class="r-done">
       <div class="r-badge">${ic(stopped ? 'close' : 'check')}</div>
       <h2>${stopped ? '중단했어요' : RUN.chainDone ? '세션 완료!' : '완료!'}</h2>
@@ -627,8 +642,8 @@ function finishRun(stopped) {
         <div><b>${hangSec}<small>초</small></b><span>${c.kind === 'hang' ? '매달린 시간' : '운동 시간'}</span></div>`}
       </div>
       ${saved ? `<p class="r-saved">${ic('check')}${saved}</p>` : ''}
-      ${!stopped && T().endAlert === 'repeat' ? `<button class="alarm-stop" data-act="r-alarm-stop">알림 끄기</button>` : ''}
       <button class="btn-xl" data-act="r-close">닫기</button>
+      ${!stopped && T().endAlert === 'repeat' ? `<button class="alarm-stop" data-act="r-alarm-stop">알림만 끄기</button>` : ''}
       ${stopped || RUN.chain ? '' : `<button class="r-again" data-act="r-again">${ic('swap')}한 번 더</button>`}
     </div>`;
   if (typeof render === 'function') { const keep = ui.focus; render(); ui.focus = keep; renderFocus(); }
@@ -669,6 +684,8 @@ function viewTimer() {
     const c = t.hang, h = hangFor(todayStr());
     const today = { id: 'today', name: '오늘 권장', sub: h.skip ? '이번 주 행보드 생략' : `${tier().hangSeconds[h.lvl]}초 × ${tier().hangSets || 5} · ${h.short}` };
     const tot = totalSec(c), hangT = c.work * c.reps * c.sets;
+    const sameGrip = !ui.gripEach && c.grips.every(g => g === c.grips[0]);
+    const gripSel = (i, name, cur) => `<label class="grip"><em>${name}</em><select data-field="t:grip:${i}" aria-label="${name} 그립">${board().grips.map(o => `<option ${o === cur ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`;
     body = `${h.skip ? `<p class="warn">${ic('alert')}${h.skip}. 그래도 쓰려면 강도를 낮게 잡으세요.</p>` : ''}
       ${liveFlags(todayStr()).fingerWeek >= 2 ? `<p class="warn">${ic('finger')}이번 주 손가락 통증(${lvName(liveFlags(todayStr()).fingerWeek)}) 기록이 있습니다. 행보드는 쉬는 걸 권합니다.</p>` : liveFlags(todayStr()).fingerWeek === 1 ? `<p class="warn">${ic('finger')}이번 주 손가락 통증(조금) 기록이 있습니다. 행보드는 한 단계 낮춰서, 아프면 바로 멈추세요.</p>` : ''}
       <div class="seg board" role="group" aria-label="행보드 종류">${Object.entries(PLAN.boards).map(([id, b]) => `<button class="${board() === b ? 'on' : ''}" data-act="t-board" data-v="${id}">${b.short}</button>`).join('')}</div>
@@ -680,8 +697,8 @@ function viewTimer() {
         <div class="card-h"><h2>설정</h2><span class="muted">총 ${mmss(tot)} · 매달리기 ${hangT}초</span></div>
         ${tRow('hang', 'prep', '준비')}${tRow('hang', 'work', '매달리기')}${tRow('hang', 'reps', '반복')}${tRow('hang', 'rest', '반복 사이 휴식', c.reps > 1)}${tRow('hang', 'sets', '세트')}${tRow('hang', 'setRest', '세트 휴식', c.sets > 1)}
         <label class="field"><span>무게 · 보조</span><input type="text" placeholder="예: 발 지지 / -10kg / +2.5kg" data-field="t:load" value="${esc(c.load)}"></label>
-        <div class="field"><span>세트별 그립 · ${board().name}</span><div class="grips">${c.grips.map((g, i) => `<label class="grip"><em>${i + 1}세트</em><select data-field="t:grip:${i}" aria-label="${i + 1}세트 그립">${board().grips.map(o => `<option ${o === g ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`).join('')}</div>
-          <button class="link-sm" data-act="t-gripall">1세트 그립을 모든 세트에 적용</button></div>
+        <div class="field"><span>그립 · ${board().name}</span><div class="grips">${sameGrip ? gripSel('all', '전체', c.grips[0]) : c.grips.map((g, i) => gripSel(i, `${i + 1}세트`, g)).join('')}</div>
+          ${c.sets > 1 ? `<button class="link-sm" data-act="${sameGrip ? 't-gripeach' : 't-gripall'}">${sameGrip ? '세트마다 다르게 고르기' : '모든 세트를 1세트 그립으로'}</button>` : ''}</div>
       </section>
       <button class="btn-start" data-act="t-start">${ic('play', 'fill')}<span>시작</span><small>${mmss(tot)}</small></button>`;
   } else if (t.mode === 'rest') {
@@ -748,7 +765,8 @@ document.addEventListener('click', e => {
       return commit();
     }
     case 't-board': t.board = b.dataset.v; t.hang.grips = []; fixGrips(t.hang); return commit();
-    case 't-gripall': t.hang.grips = t.hang.grips.map(() => t.hang.grips[0]); return commit();
+    case 't-gripall': ui.gripEach = false; t.hang.grips = t.hang.grips.map(() => t.hang.grips[0]); return commit();
+    case 't-gripeach': ui.gripEach = true; return render();
     case 't-restadj': t.rest = Math.max(15, Math.min(900, t.rest + +b.dataset.delta)); return commit();
     case 't-opt': t[b.dataset.k] = !t[b.dataset.k]; return commit();
     case 't-set': {
@@ -795,6 +813,7 @@ document.addEventListener('change', e => {
   const t = T();
   if (f === 't:voice') { t.deviceVoice = e.target.value; save(); return voiceTest(); }
   if (f === 't:load') t.hang.load = e.target.value.trim();
+  else if (f === 't:grip:all') t.hang.grips = t.hang.grips.map(() => e.target.value);
   else if (f.startsWith('t:grip:')) t.hang.grips[+f.split(':')[2]] = e.target.value;
   commit();
 });

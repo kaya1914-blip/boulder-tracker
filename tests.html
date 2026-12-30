@@ -511,6 +511,17 @@
     check('셋팅 탭: 오늘 셋팅·D-7 표시, 파일 속 태그·이상한 링크는 막음', h.includes('서면점') && h.includes('D-7') && !h.includes('<img') && !h.includes('javascript:'));
   }
 
+  // 타이머 화면: 원 안 이름은 우리말 하나만 · 진행 막대는 세트마다 한 칸
+  {
+    const nm = (p, c) => phaseName(p, c);
+    check('타이머: 단계 이름은 우리말로 한 번만', [nm({ t: 'work' }, { kind: 'hang' }), nm({ t: 'setrest' }, { kind: 'interval' }), nm({ t: 'work', lab: '내리기' }, { kind: 'tempo' }), nm({ t: 'gap', rep: 3 }, { kind: 'tempo' })].join() === '매달리기,라운드 휴식,내리기,다음 3회');
+    check('타이머: 진행 막대 칸 수', segCount({ sets: 5, reps: 6 }) === 5 && segCount({ sets: 1, reps: 8 }) === 8 && segCount({ sets: 1, reps: 40 }) === 1 && segCount({ sets: 1, reps: 1 }) === 1);
+    ui.recView = 'week'; const h = viewRecord(); ui.recView = 'day';
+    check('기록 탭 안에서 주간 화면이 열림', /체중 추이/.test(h) && /data-v="week" aria-pressed="true"/.test(h));
+    state.meta.haptic = 0; const off = hapticMs(); state.meta.haptic = 'x'; const odd = hapticMs(); delete state.meta.haptic;
+    check('버튼 진동: 끄기는 0, 이상한 값은 보통', off === 0 && odd === 18 && hapticMs() === 18);
+  }
+
   const bad = res.filter(x => !x.ok).length;
   document.getElementById('sum').textContent = `${res.length - bad} / ${res.length} 통과`;
   document.getElementById('out').innerHTML = res.map(x => `<li class="${x.ok ? 'ok' : 'bad'}">${x.name}${x.got != null ? ` <small>(${esc(x.got)})</small>` : ''}</li>`).join('');

@@ -71,7 +71,7 @@ function equipCard() {
 // ---------- 기록 탭 안의 화면 고르기 ----------
 function recSeg() {
   const v = ui.recView || 'day';
-  return `<div class="seg wide rec-seg" role="group" aria-label="기록 종류">${[['day', '일별'], ['out', '자연 바위'], ['bench', '체력 측정']].map(([k, l]) => `<button class="${v === k ? 'on' : ''}" data-act="rec-view" data-v="${k}" aria-pressed="${v === k}">${l}</button>`).join('')}</div>`;
+  return `<div class="seg wide rec-seg" role="group" aria-label="기록 종류">${[['day', '일별'], ['week', '주간'], ['out', '자연 바위'], ['bench', '체력 측정']].map(([k, l]) => `<button class="${v === k ? 'on' : ''}" data-act="rec-view" data-v="${k}" aria-pressed="${v === k}">${l}</button>`).join('')}</div>`;
 }
 
 // ---------- 자연 바위 기록 ----------

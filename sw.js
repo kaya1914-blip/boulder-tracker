@@ -4,15 +4,16 @@
 // · 녹음 음성: 파일 이름에 내용 지문이 있어 한 번 받으면 계속 씀 (앱 버전이 올라가도 다시 받지 않음)
 // · 셋팅 일정(gym.json): 앱 버전과 따로 바뀌므로 인터넷에서 먼저 받고, 안 되면 저장해 둔 것
 // · 글꼴: 저장해 둔 것을 먼저 쓰고 뒤에서 새로 받음
-const CACHE = 'bt-v66', VOICE = 'bt-voice', FONT = 'bt-font';
+const CACHE = 'bt-v67', VOICE = 'bt-voice', FONT = 'bt-font';
 const FILES = ['./', './index.html', './style.css', './boot.js', './plan.js', './foods.js', './app.js', './engine.js', './pro.js', './food.js', './guide.js', './timer.js', './voice.js', './gym.js', './gym.json', './voice/index.json', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
+// 같은 주소를 쓰는 다른 앱의 저장분은 건드리지 않음 (이 앱 것은 전부 bt-로 시작)
 self.addEventListener('activate', e => {
   const keep = [CACHE, VOICE, FONT];
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => !keep.includes(k)).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('bt-') && !keep.includes(k)).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 // 타이머 알림을 누르면 앱으로 돌아감
 self.addEventListener('notificationclick', e => {
